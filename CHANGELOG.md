@@ -5,6 +5,9 @@ that section as the release notes.
 
 ## [Unreleased]
 
+- Fixed objects staying locked after a GET of a zero-byte object, or a download the client abandoned partway through. Later overwrites and deletes of that key waited for the lock timeout and failed with `500 InternalError`. The cause was in S3Server and Watson, which did not dispose the response stream in those cases.
+- Dependency updates: S3Server 8.1.0 to 8.1.4 and Watson 7.2.2 to 8.0.2, which contain the fix. The `v4.1.0` and `latest` server images are rebuilt with them.
+
 ## [4.1.3] - 2026-11-20
 
 Installers for the Less3 Dashboard. The server is unchanged from 4.1.2; the Docker images keep the `v4.1.0` tag.

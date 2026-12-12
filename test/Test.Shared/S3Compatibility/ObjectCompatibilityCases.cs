@@ -41,6 +41,9 @@ namespace Test.Shared.S3Compatibility
                     S3CompatibilitySuites.Case(suite, "Range_Middle", "A range in the middle returns exactly those bytes", RangeMiddleAsync),
                     S3CompatibilitySuites.Case(suite, "Range_StartPastEnd_416", "A range starting at or past the end returns 416", RangeUnsatisfiableAsync),
                     S3CompatibilitySuites.Case(suite, "Range_EmptyObject_416", "A range on an empty object returns 416, but a suffix range returns 200 and no bytes", RangeEmptyObjectAsync),
+                    S3CompatibilitySuites.Case(suite, "EmptyObject_DeleteAfterGet", "A GET of an empty object releases its lock so it can be overwritten and deleted", EmptyObjectDeleteAfterGetAsync),
+                    S3CompatibilitySuites.Case(suite, "EmptyObject_CopyThenDelete", "Copying an empty object yields an empty copy and leaves both deletable", EmptyObjectCopyThenDeleteAsync),
+                    S3CompatibilitySuites.Case(suite, "ClientDisconnect_ReleasesLock", "An object can be overwritten and deleted after a client abandons its download", ClientDisconnectReleasesLockAsync),
                     S3CompatibilitySuites.Case(suite, "Range_OnVersion", "A range read of an older version reads that version", RangeOnVersionAsync),
                     S3CompatibilitySuites.Case(suite, "Conditional_IfNoneMatch", "If-None-Match returns 304 on match and 200 otherwise", IfNoneMatchAsync),
                     S3CompatibilitySuites.Case(suite, "Conditional_IfMatch", "If-Match returns 412 on mismatch and 200 on match", IfMatchAsync),
@@ -153,6 +156,71 @@ namespace Test.Shared.S3Compatibility
                 Check.Equal(HttpStatusCode.RequestedRangeNotSatisfiable, raw.Status, range);
                 Check.Contains(raw.Text, "InvalidRange", "code for " + range);
             }
+        }
+
+        private static async Task EmptyObjectDeleteAfterGetAsync(CancellationToken token)
+        {
+            using TestBucket tb = await TestBucket.CreateAsync("oemptydel", false, token).ConfigureAwait(false);
+
+            foreach (string? range in new string?[] { null, "bytes=-1" })
+            {
+                await S3CompatibilityContext.PutAsync(tb.Client, tb.Name, "empty", "", token).ConfigureAwait(false);
+                Dictionary<string, string>? headers = range == null ? null : new Dictionary<string, string> { { "Range", range } };
+                RawResponse get = await GetAsync(tb, "empty", headers, token).ConfigureAwait(false);
+                Check.Equal(HttpStatusCode.OK, get.Status, "GET of an empty object");
+
+                await S3CompatibilityContext.PutAsync(tb.Client, tb.Name, "empty", "", token).ConfigureAwait(false);
+                await GetAsync(tb, "empty", headers, token).ConfigureAwait(false);
+                await tb.Client.DeleteObjectAsync(tb.Name, "empty", token).ConfigureAwait(false);
+
+                RawResponse gone = await GetAsync(tb, "empty", headers, token).ConfigureAwait(false);
+                Check.Equal(HttpStatusCode.NotFound, gone.Status, "GET after the delete");
+            }
+        }
+
+        private static async Task ClientDisconnectReleasesLockAsync(CancellationToken token)
+        {
+            using TestBucket tb = await TestBucket.CreateAsync("odisconnect", false, token).ConfigureAwait(false);
+
+            // Larger than the socket buffers, so the server is still sending when the client leaves.
+            byte[] data = new byte[64 * 1024 * 1024];
+            using (MemoryStream ms = new MemoryStream(data))
+            {
+                await tb.Client.PutObjectAsync(new PutObjectRequest { BucketName = tb.Name, Key = "large", InputStream = ms }, token).ConfigureAwait(false);
+            }
+
+            foreach (string? range in new string?[] { null, "bytes=1-" })
+            {
+                using (HttpClient http = new HttpClient())
+                using (HttpRequestMessage request = tb.Server.CreateS3Request(HttpMethod.Get, "/" + tb.Name + "/large", S3CompatibilityContext.DefaultAccessKey))
+                {
+                    if (range != null) request.Headers.TryAddWithoutValidation("Range", range);
+                    using (HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    using (Stream body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+                    {
+                        Check.True(response.IsSuccessStatusCode, "download started");
+                        Check.True(await body.ReadAsync(new byte[1024], token).ConfigureAwait(false) > 0, "received some of the body");
+                    }
+                }
+            }
+
+            await S3CompatibilityContext.PutAsync(tb.Client, tb.Name, "large", "replaced", token).ConfigureAwait(false);
+            Check.Equal("replaced", await S3CompatibilityContext.GetTextAsync(tb.Client, tb.Name, "large", null, token).ConfigureAwait(false), "overwritten body");
+            await tb.Client.DeleteObjectAsync(tb.Name, "large", token).ConfigureAwait(false);
+        }
+
+        private static async Task EmptyObjectCopyThenDeleteAsync(CancellationToken token)
+        {
+            using TestBucket tb = await TestBucket.CreateAsync("oemptycopy", false, token).ConfigureAwait(false);
+            await S3CompatibilityContext.PutAsync(tb.Client, tb.Name, "source", "", token).ConfigureAwait(false);
+            await tb.Client.CopyObjectAsync(tb.Name, "source", tb.Name, "copy", token).ConfigureAwait(false);
+
+            RawResponse copy = await GetAsync(tb, "copy", null, token).ConfigureAwait(false);
+            Check.Equal(HttpStatusCode.OK, copy.Status, "GET of the copy");
+            Check.Equal(0, copy.Body.Length, "copy is empty");
+
+            await tb.Client.DeleteObjectAsync(tb.Name, "source", token).ConfigureAwait(false);
+            await tb.Client.DeleteObjectAsync(tb.Name, "copy", token).ConfigureAwait(false);
         }
 
         private static async Task RangeEmptyObjectAsync(CancellationToken token)

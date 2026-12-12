@@ -64,6 +64,11 @@ namespace Less3.Database.SqlServer.Queries
             migrations.Add("UPDATE buckets SET versioningsuspended = 1 WHERE enableversioning = 0 AND versioningsuspended = 0 AND EXISTS (SELECT 1 FROM objects o WHERE o.bucket_id = buckets.id AND o.version > 1 AND o.nullversion = 0);");
             migrations.Add("UPDATE objects SET nullversion = 1 WHERE nullversion = 0 AND bucket_id IN (SELECT b.id FROM buckets b WHERE b.enableversioning = 0 AND b.versioningsuspended = 0);");
 
+            // v4.1.5: the part sizes of a multipart object (GetObject/HeadObject with partNumber), and the
+            // bucket's S3 object ownership setting (GetBucketOwnershipControls). Both are null when not set.
+            migrations.Add("IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('objects') AND name = 'partsizes') ALTER TABLE objects ADD partsizes NVARCHAR(MAX);");
+            migrations.Add("IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('buckets') AND name = 'objectownership') ALTER TABLE buckets ADD objectownership VARCHAR(32);");
+
             return migrations;
         }
     }

@@ -1010,6 +1010,106 @@ echo [PASS] Server-side move preserved content
 echo.
 
 echo ===============================================================================
+echo S3SERVER 8.2 FEATURE TESTS
+echo ===============================================================================
+echo.
+
+echo [TEST] ListBuckets pages with --max-buckets and returns a continuation token...
+aws s3api list-buckets --endpoint-url %ENDPOINT% --prefix test-compat- --max-buckets 1 --query "join(',', [to_string(length(Buckets)), Buckets[0].Name, to_string(ContinuationToken != null)])" --output text > "%OUT%"
+set VAL=
+set /p VAL=<"%OUT%"
+if not "!VAL!"=="1,%COMPAT_DEL%,true" (
+    echo [FAIL] First page is [!VAL!]
+    goto :error
+)
+aws s3api list-buckets --endpoint-url %ENDPOINT% --prefix test-compat- --query "length(Buckets)" --output text > "%OUT%"
+set VAL=
+set /p VAL=<"%OUT%"
+if not "!VAL!"=="4" (
+    echo [FAIL] Unpaged prefix listing returned [!VAL!] buckets, expected 4
+    goto :error
+)
+echo [PASS] ListBuckets paging
+echo.
+
+echo [TEST] GetObject and HeadObject with --part-number read one part of a multipart object...
+aws s3api head-object --endpoint-url %ENDPOINT% --bucket %COMPAT_LIST% --key large-dst.dat --part-number 1 --query "join(',', [to_string(ContentLength), to_string(PartsCount)])" --output text > "%OUT%"
+set VAL=
+set /p VAL=<"%OUT%"
+if not "!VAL!"=="8388608,2" (
+    echo [FAIL] Part 1 is [!VAL!], expected 8388608,2
+    goto :error
+)
+aws s3api get-object --endpoint-url %ENDPOINT% --bucket %COMPAT_LIST% --key large-dst.dat --part-number 2 part2-read.dat --query "ContentRange" --output text > "%OUT%"
+set VAL=
+set /p VAL=<"%OUT%"
+if not "!VAL!"=="bytes 8388608-15728639/15728640" (
+    echo [FAIL] Part 2 Content-Range is [!VAL!]
+    goto :error
+)
+aws s3api get-object --endpoint-url %ENDPOINT% --bucket %COMPAT_LIST% --key large-dst.dat --part-number 3 part3-read.dat >nul 2>"%ERR%"
+findstr /C:"InvalidPartNumber" "%ERR%" >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Expected InvalidPartNumber for part 3
+    goto :error
+)
+echo [PASS] Part reads
+echo.
+
+echo [TEST] Bucket ownership controls: unset, set, read, delete...
+aws s3api get-bucket-ownership-controls --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ% >nul 2>"%ERR%"
+findstr /C:"OwnershipControlsNotFoundError" "%ERR%" >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Expected OwnershipControlsNotFoundError
+    goto :error
+)
+aws s3api put-bucket-ownership-controls --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ% --ownership-controls "Rules=[{ObjectOwnership=BucketOwnerPreferred}]"
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] put-bucket-ownership-controls failed
+    goto :error
+)
+aws s3api get-bucket-ownership-controls --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ% --query "OwnershipControls.Rules[0].ObjectOwnership" --output text > "%OUT%"
+set VAL=
+set /p VAL=<"%OUT%"
+if not "!VAL!"=="BucketOwnerPreferred" (
+    echo [FAIL] Ownership controls read back as [!VAL!]
+    goto :error
+)
+aws s3api put-bucket-ownership-controls --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ% --ownership-controls "Rules=[{ObjectOwnership=BucketOwnerEnforced}]" >nul 2>"%ERR%"
+findstr /C:"NotImplemented" "%ERR%" >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Expected NotImplemented for BucketOwnerEnforced
+    goto :error
+)
+aws s3api delete-bucket-ownership-controls --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ%
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] delete-bucket-ownership-controls failed
+    goto :error
+)
+aws s3api head-bucket --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ% >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Bucket missing after deleting its ownership controls
+    goto :error
+)
+echo [PASS] Ownership controls
+echo.
+
+echo [TEST] An unsupported subresource does not run the plain bucket operation...
+aws s3api delete-bucket-cors --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ% >nul 2>"%ERR%"
+findstr /C:"NotImplemented" "%ERR%" >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Expected NotImplemented for DeleteBucketCors
+    goto :error
+)
+aws s3api head-bucket --endpoint-url %ENDPOINT% --bucket %COMPAT_OBJ% >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] DeleteBucketCors deleted the bucket
+    goto :error
+)
+echo [PASS] Unsupported subresource refused
+echo.
+
+echo ===============================================================================
 echo CLEANUP
 echo ===============================================================================
 echo.
@@ -1064,7 +1164,7 @@ exit /b 0
 :cleanup_files
 del /q test-file.txt test-file-downloaded.txt test-range.txt multipart-auto.dat part1.dat part2.dat 2>nul
 del /q test-version.txt complete-multipart.json exists.txt v.txt k.txt ten.txt out.txt 2>nul
-del /q copy-large.dat copy-large-downloaded.dat empty.txt "%OUT%" "%ERR%" 2>nul
+del /q copy-large.dat copy-large-downloaded.dat empty.txt part2-read.dat part3-read.dat "%OUT%" "%ERR%" 2>nul
 exit /b 0
 
 :end

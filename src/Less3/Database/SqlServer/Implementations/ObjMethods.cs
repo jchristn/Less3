@@ -165,6 +165,7 @@ namespace Less3.Database.SqlServer.Implementations
             obj.IsFolder = ControlPlaneDataMapper.BoolValue(row, "isfolder");
             obj.DeleteMarker = ControlPlaneDataMapper.BoolValue(row, "deletemarker");
             obj.NullVersion = ControlPlaneDataMapper.BoolValue(row, "nullversion");
+            obj.PartSizes = ControlPlaneDataMapper.StringValue(row, "partsizes");
             obj.Md5 = row["md5"] != null && row["md5"] != DBNull.Value ? row["md5"].ToString() : null;
             obj.CreatedUtc = DateTime.Parse(row["createdutc"].ToString());
             obj.LastUpdateUtc = DateTime.Parse(row["lastupdateutc"].ToString());

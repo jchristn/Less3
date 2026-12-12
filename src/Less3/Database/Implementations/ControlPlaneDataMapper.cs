@@ -204,6 +204,7 @@ namespace Less3.Database.Implementations
             bucket.DiskDirectory = StringValue(row, "diskdirectory");
             bucket.EnableVersioning = BoolValue(row, "enableversioning");
             bucket.VersioningSuspended = BoolValue(row, "versioningsuspended");
+            bucket.ObjectOwnership = StringValue(row, "objectownership");
             bucket.EnablePublicWrite = BoolValue(row, "enablepublicwrite");
             bucket.EnablePublicRead = BoolValue(row, "enablepublicread");
             bucket.CreatedUtc = DateValue(row, "createdutc");
@@ -228,6 +229,7 @@ namespace Less3.Database.Implementations
             obj.IsFolder = BoolValue(row, "isfolder");
             obj.DeleteMarker = BoolValue(row, "deletemarker");
             obj.NullVersion = BoolValue(row, "nullversion");
+            obj.PartSizes = StringValue(row, "partsizes");
             obj.Md5 = StringValue(row, "md5");
             obj.CreatedUtc = DateValue(row, "createdutc");
             obj.LastUpdateUtc = DateValue(row, "lastupdateutc");

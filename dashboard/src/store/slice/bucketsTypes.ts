@@ -1,10 +1,14 @@
 // Bucket API types and interfaces
 
+/** S3 object ownership values Less3 supports (BucketOwnerEnforced is not, because Less3 authorizes with ACLs). */
+export type BucketObjectOwnership = 'ObjectWriter' | 'BucketOwnerPreferred';
+
 export interface Bucket {
   Name: string;
   CreationDate: string;
   Id?: string;
   CreatedUtc?: string;
+  ObjectOwnership?: BucketObjectOwnership | null;
   [key: string]: any;
 }
 
@@ -23,6 +27,7 @@ export interface UpdateBucketRequest {
   EnableVersioning?: boolean;
   EnablePublicWrite?: boolean;
   EnablePublicRead?: boolean;
+  ObjectOwnership?: BucketObjectOwnership | null;
   [key: string]: any;
 }
 
@@ -208,4 +213,30 @@ export interface GetObjectACLParams {
 
 export interface GetObjectACLResponse {
   acl: BucketACL;
+}
+
+export interface GetBucketOwnershipControlsParams {
+  bucketName: string;
+}
+
+export interface GetBucketOwnershipControlsResponse {
+  /** Null when the bucket has no ownership controls (objects are owned by their writer). */
+  objectOwnership: string | null;
+}
+
+export interface WriteBucketOwnershipControlsParams {
+  bucketName: string;
+  objectOwnership: BucketObjectOwnership;
+}
+
+export interface WriteBucketOwnershipControlsResponse {
+  success: boolean;
+}
+
+export interface DeleteBucketOwnershipControlsParams {
+  bucketName: string;
+}
+
+export interface DeleteBucketOwnershipControlsResponse {
+  success: boolean;
 }

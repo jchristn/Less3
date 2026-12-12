@@ -7,7 +7,7 @@ namespace Less3.Database.MySql.Queries
     {
         internal static string InsertQuery(Bucket bucket)
         {
-            return "INSERT INTO buckets (id, tenant_id, owner_id, name, regionstring, storagetype, diskdirectory, enableversioning, enablepublicwrite, enablepublicread, createdutc, versioningsuspended) VALUES ("
+            return "INSERT INTO buckets (id, tenant_id, owner_id, name, regionstring, storagetype, diskdirectory, enableversioning, enablepublicwrite, enablepublicread, createdutc, versioningsuspended, objectownership) VALUES ("
                 + "'" + Sanitizer.SanitizeString(bucket.Id) + "', "
                 + "'" + Sanitizer.SanitizeString(bucket.TenantId) + "', "
                 + "'" + Sanitizer.SanitizeString(bucket.OwnerId) + "', "
@@ -19,7 +19,8 @@ namespace Less3.Database.MySql.Queries
                 + (bucket.EnablePublicWrite ? 1 : 0) + ", "
                 + (bucket.EnablePublicRead ? 1 : 0) + ", "
                 + "'" + bucket.CreatedUtc.ToString(Sanitizer.TimestampFormat) + "', "
-                + (bucket.VersioningSuspended ? 1 : 0)
+                + (bucket.VersioningSuspended ? 1 : 0) + ", "
+                + (bucket.ObjectOwnership != null ? "'" + Sanitizer.SanitizeString(bucket.ObjectOwnership) + "'" : "NULL")
                 + ");";
         }
 
@@ -86,7 +87,8 @@ namespace Less3.Database.MySql.Queries
                 + "enablepublicwrite = " + (bucket.EnablePublicWrite ? 1 : 0) + ", "
                 + "enablepublicread = " + (bucket.EnablePublicRead ? 1 : 0) + ", "
                 + "createdutc = '" + bucket.CreatedUtc.ToString(Sanitizer.TimestampFormat) + "', "
-                + "versioningsuspended = " + (bucket.VersioningSuspended ? 1 : 0) + " "
+                + "versioningsuspended = " + (bucket.VersioningSuspended ? 1 : 0) + ", "
+                + "objectownership = " + (bucket.ObjectOwnership != null ? "'" + Sanitizer.SanitizeString(bucket.ObjectOwnership) + "'" : "NULL") + " "
                 + "WHERE tenant_id = '" + Sanitizer.SanitizeString(bucket.TenantId)
                 + "' AND id = '" + Sanitizer.SanitizeString(bucket.Id) + "';";
         }

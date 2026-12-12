@@ -25,6 +25,7 @@ import Less3Dropdown from '#/components/base/dropdown/Dropdown';
 import Less3Text from '#/components/base/typograpghy/Text';
 import IdDisplay from '#/components/id-display';
 import JsonViewerModal from '#/components/json-viewer-modal/JsonViewerModal';
+import OwnershipControlsModal, { describeObjectOwnership } from './OwnershipControlsModal';
 import {
   useGetBucketsQuery,
   useCreateBucketMutation,
@@ -108,6 +109,7 @@ const BucketsPage: React.FC = () => {
   const [jsonModalData, setJsonModalData] = useState<unknown>(null);
   const [isBucketDetailsModalVisible, setIsBucketDetailsModalVisible] = useState(false);
   const [viewingBucket, setViewingBucket] = useState<Bucket | null>(null);
+  const [ownershipBucket, setOwnershipBucket] = useState<Bucket | null>(null);
 
   const { data, isLoading, refetch } = useGetBucketsQuery();
   const { data: dashboardStats } = useGetDashboardStatsQuery();
@@ -524,6 +526,14 @@ const BucketsPage: React.FC = () => {
               handleViewACL(item);
             },
           },
+          {
+            key: 'object-ownership',
+            label: 'Object Ownership',
+            onClick: () => {
+              setOpenDropdownKey(null);
+              setOwnershipBucket(item);
+            },
+          },
           { type: 'divider' },
           {
             key: 'delete',
@@ -685,6 +695,7 @@ const BucketsPage: React.FC = () => {
                 { label: 'Versioning', value: viewingBucket.EnableVersioning ? 'Enabled' : 'Disabled' },
                 { label: 'Public Read', value: viewingBucket.EnablePublicRead ? 'Enabled' : 'Disabled' },
                 { label: 'Public Write', value: viewingBucket.EnablePublicWrite ? 'Enabled' : 'Disabled' },
+                { label: 'Object ownership', value: describeObjectOwnership(viewingBucket.ObjectOwnership) },
               ].map((item) => (
                 <tr key={item.label}>
                   <td style={{ width: 150, padding: '8px 12px 8px 0', verticalAlign: 'top' }}>
@@ -1053,6 +1064,15 @@ const BucketsPage: React.FC = () => {
           </div>
         )}
       </Less3Modal>
+
+      <OwnershipControlsModal
+        bucketName={ownershipBucket?.Name || null}
+        open={Boolean(ownershipBucket)}
+        onClose={() => {
+          setOwnershipBucket(null);
+          refetch();
+        }}
+      />
 
       <JsonViewerModal
         open={isJsonModalVisible}

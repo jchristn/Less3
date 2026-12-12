@@ -5,6 +5,18 @@ that section as the release notes.
 
 ## [Unreleased]
 
+## [4.1.5] - 2026-12-12
+
+S3Server 8.2.0, and the S3 features it adds. The database schema gains two columns, added automatically on startup. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.
+
+- Fixed uploads sent with `Transfer-Encoding: chunked` and no `Content-Length`, including the `aws-chunked` bodies of the AWS SDK for JavaScript v3 (`STREAMING-UNSIGNED-PAYLOAD-TRAILER`): Less3 stores the decoded payload, and a body that ends early is answered `400 IncompleteBody` and stores nothing. Request history records the decoded length.
+- ListBuckets supports `max-buckets`, `continuation-token`, `prefix`, and `bucket-region`, returns buckets in name order, and reports each bucket's `BucketRegion`.
+- GetObject and HeadObject support `partNumber`: an object assembled by CompleteMultipartUpload is read part by part (`206`, `Content-Range`, `x-amz-mp-parts-count`), any other object has one part, and a part past the last is `416 InvalidPartNumber`. CompleteMultipartUpload records the part sizes in the new `objects.partsizes` column; objects completed earlier are served as one part.
+- Bucket ownership controls: GetBucketOwnershipControls, PutBucketOwnershipControls, DeleteBucketOwnershipControls, and `x-amz-object-ownership` on CreateBucket, stored in the new `buckets.objectownership` column. `ObjectWriter` and `BucketOwnerPreferred` are supported (under `BucketOwnerPreferred`, objects written with the `bucket-owner-full-control` canned ACL belong to the bucket owner); `BucketOwnerEnforced` is answered `501 NotImplemented`, because Less3 authorizes with ACLs. The REST and admin APIs validate `ObjectOwnership`, and the dashboard shows and edits it.
+- Browser-based POST uploads (`POST /{bucket}` with `multipart/form-data`, as from boto3 `generate_presigned_post`): Less3 checks the policy signature, expiration, conditions, and `content-length-range`, and that the signing user may write to the bucket, then stores the object with the form's metadata, ACL, and tags and answers as `success_action_status` or `success_action_redirect` ask. A non-form `POST /{bucket}` is `412 PreconditionFailed`, as in Amazon S3.
+- Unsupported subresources (`?cors`, `?policy`, `?lifecycle`, and others) are answered `501 NotImplemented` or `405 MethodNotAllowed` by S3Server. Less3 no longer registers a default request handler; before, such a request could fall through to the plain bucket or object operation.
+- Virtual-hosted-style buckets come from the `Host` header, so they work whatever address Less3 listens on; a wildcard listener is no longer needed. A host outside `BaseDomain` is treated as path-style instead of failing. Less3's own workaround for logging host-style requests is removed.
+- Postman collection: ListBuckets paging, part reads, ownership controls, and a POST upload request. `AwsCliTest.bat` covers paging, part reads, ownership controls, and unsupported subresources.
 - Security: the dashboard's development tools use patched versions of `glob`, `minimatch`, `cross-spawn`, and `zod`. The dashboard itself does not use these packages, so installers and images are not affected.
 
 ## [4.1.4] - 2026-12-11

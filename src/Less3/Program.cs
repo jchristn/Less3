@@ -334,7 +334,7 @@ namespace Less3
             {
                 Console.WriteLine("| Configured for virtual hosted URLs, base domain set to " + _Settings.BaseDomain);
                 Console.WriteLine("  | Requests must follow the virtual hosted URL pattern, i.e. [bucket]." + _Settings.BaseDomain + ":" + _Settings.Webserver.Port + "/[key]");
-                Console.WriteLine("  | Run as administrator/root and listen on a wildcard hostname, i.e. '*'");
+                Console.WriteLine("  | The bucket is taken from the Host header; point DNS for *." + _Settings.BaseDomain.TrimStart('.') + " at this server");
             }
             else
             {
@@ -344,7 +344,6 @@ namespace Less3
 
             _S3Server.Settings.PreRequestHandler = ctx => ExecuteWithExceptionLogging(ctx, () => PreRequestHandler(ctx));
             _S3Server.Settings.PostRequestHandler = ctx => ExecuteWithExceptionLogging(ctx, () => PostRequestHandler(ctx));
-            _S3Server.Settings.DefaultRequestHandler = ctx => ExecuteWithExceptionLogging(ctx, () => DefaultRequestHandler(ctx));
 
             _S3Server.Service.ListBuckets = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ServiceListBuckets(ctx));
             _S3Server.Service.ServiceExists = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ServiceExists(ctx));
@@ -365,6 +364,9 @@ namespace Less3
             _S3Server.Bucket.Read = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.BucketRead(ctx));
             _S3Server.Bucket.ReadVersions = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.BucketReadVersions(ctx));
             _S3Server.Bucket.WriteAcl = (ctx, acp) => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.BucketWriteAcl(ctx, acp));
+            _S3Server.Bucket.ReadOwnershipControls = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.BucketReadOwnershipControls(ctx));
+            _S3Server.Bucket.WriteOwnershipControls = (ctx, controls) => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.BucketWriteOwnershipControls(ctx, controls));
+            _S3Server.Bucket.DeleteOwnershipControls = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.BucketDeleteOwnershipControls(ctx));
 
             _S3Server.Object.Delete = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ObjectDelete(ctx));
             _S3Server.Object.DeleteTagging = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ObjectDeleteTagging(ctx));
@@ -383,6 +385,7 @@ namespace Less3
             _S3Server.Object.WriteAcl = (ctx, acp) => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ObjectWriteAcl(ctx, acp));
             _S3Server.Object.DeleteMultiple = (ctx, dm) => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ObjectDeleteMultiple(ctx, dm));
             _S3Server.Object.Copy = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ObjectCopy(ctx));
+            _S3Server.Object.Post = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.ObjectPost(ctx));
             _S3Server.Object.UploadPartCopy = ctx => ExecuteWithExceptionLogging(ctx, () => _ApiHandler.UploadPartCopy(ctx));
 
             _S3Server.Start();
@@ -875,6 +878,16 @@ namespace Less3
                     md = _Auth.AuthorizeBucketRequest(ctx, md);
                     break;
 
+                // Ownership controls need the bucket ACP permissions, as in Amazon S3.
+                case S3RequestType.BucketReadOwnershipControls:
+                    md = _Auth.AuthorizeBucketRequest(ctx, md, S3RequestType.BucketReadAcl);
+                    break;
+
+                case S3RequestType.BucketWriteOwnershipControls:
+                case S3RequestType.BucketDeleteOwnershipControls:
+                    md = _Auth.AuthorizeBucketRequest(ctx, md, S3RequestType.BucketWriteAcl);
+                    break;
+
                 case S3RequestType.ObjectDelete:
                 case S3RequestType.ObjectDeleteMultiple:
                 case S3RequestType.ObjectDeleteTags:
@@ -906,6 +919,12 @@ namespace Less3
 
                 case S3RequestType.ObjectUploadPartCopy:
                     md = _Auth.AuthorizeObjectRequest(ctx, md, S3RequestType.ObjectUploadPart);
+                    break;
+
+                // A browser POST upload's credentials are in its form and are only known once S3Server has
+                // validated the policy signature, after this handler; ObjectHandler.Post authenticates and
+                // authorizes it then, as a PutObject.
+                case S3RequestType.ObjectPost:
                     break;
             }
 
@@ -1246,17 +1265,6 @@ namespace Less3
             return ctx.Http.Request.Url.Elements != null
                 && ctx.Http.Request.Url.Elements.Length == 5
                 && ctx.Http.Request.Url.Elements[4].Equals("exists", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static async Task DefaultRequestHandler(S3Context ctx)
-        {
-            if (ctx.Request.RequestType != S3RequestType.Unknown)
-            {
-                await ctx.Response.Send(S3ServerLibrary.S3Objects.ErrorCode.NotImplemented);
-                return;
-            }
-
-            await ctx.Response.Send(S3ServerLibrary.S3Objects.ErrorCode.InvalidRequest);
         }
 
         private static RequestMetadata RedactMetadata(RequestMetadata md)
@@ -1607,7 +1615,7 @@ namespace Less3
                 }
 
                 try { entry.RequestContentType = ctx.Http.Request.ContentType; } catch { }
-                try { entry.RequestBodyLength = ctx.Http.Request.ContentLength; } catch { }
+                try { entry.RequestBodyLength = ctx.Request.DecodedContentLength ?? ctx.Http.Request.ContentLength; } catch { }
                 try { entry.ResponseContentType = ctx.Response.ContentType; } catch { }
 
                 try
@@ -1763,13 +1771,9 @@ namespace Less3
             try { bucket = ctx.Request.Bucket; } catch { }
             try { key = ctx.Request.Key; } catch { }
 
-            if (String.IsNullOrEmpty(bucket))
-            {
-                bucket = BucketFromHost(ctx);
-                if (String.IsNullOrEmpty(bucket)) return RedactSensitiveText(rawUrl);
-
-                return RedactSensitiveText(BuildHostStyleRequestUrl(bucket, rawUrl));
-            }
+            // S3Server takes a virtual-hosted bucket from the Host header, so Bucket is set for every
+            // bucket and object request; only service requests (ListBuckets) have none.
+            if (String.IsNullOrEmpty(bucket)) return RedactSensitiveText(rawUrl);
 
             string query = QuerySuffix(rawUrl);
             string path = "/" + EncodePathSegment(bucket);
@@ -1779,61 +1783,6 @@ namespace Less3
             }
 
             return RedactSensitiveText(path + query);
-        }
-
-        private static string BucketFromHost(S3Context ctx)
-        {
-            if (_Settings == null || String.IsNullOrEmpty(_Settings.BaseDomain)) return null;
-
-            string host = null;
-            try { host = ctx.Http.Request.Headers["Host"]; } catch { }
-            if (String.IsNullOrEmpty(host)) return null;
-
-            host = HostnameWithoutPort(host);
-            string baseDomain = HostnameWithoutPort(_Settings.BaseDomain);
-            if (String.IsNullOrEmpty(host) || String.IsNullOrEmpty(baseDomain)) return null;
-            if (host.Equals(baseDomain, StringComparison.OrdinalIgnoreCase)) return null;
-
-            string suffix = "." + baseDomain;
-            if (!host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return null;
-
-            string bucket = host.Substring(0, host.Length - suffix.Length);
-            return String.IsNullOrEmpty(bucket) ? null : bucket;
-        }
-
-        private static string BuildHostStyleRequestUrl(string bucket, string rawUrl)
-        {
-            string path = PathWithoutQuery(rawUrl);
-            string query = QuerySuffix(rawUrl);
-            string ret = "/" + EncodePathSegment(bucket);
-
-            string keyPath = path.TrimStart('/');
-            if (!String.IsNullOrEmpty(keyPath))
-            {
-                ret += "/" + keyPath;
-            }
-
-            return ret + query;
-        }
-
-        private static string HostnameWithoutPort(string host)
-        {
-            if (String.IsNullOrEmpty(host)) return null;
-
-            string value = host.Trim();
-            if (value.StartsWith("[", StringComparison.Ordinal))
-            {
-                int end = value.IndexOf(']');
-                if (end >= 0) return value.Substring(1, end - 1);
-            }
-
-            int colon = value.LastIndexOf(':');
-            if (colon > 0 && value.IndexOf(':') == colon)
-            {
-                return value.Substring(0, colon);
-            }
-
-            return value;
         }
 
         private static bool IsControlPlaneRequest(S3Context ctx)
@@ -1861,14 +1810,6 @@ namespace Less3
             int index = rawUrl.IndexOf('?');
             if (index < 0) return "";
             return rawUrl.Substring(index);
-        }
-
-        private static string PathWithoutQuery(string rawUrl)
-        {
-            if (String.IsNullOrEmpty(rawUrl)) return "/";
-            int index = rawUrl.IndexOf('?');
-            if (index >= 0) rawUrl = rawUrl.Substring(0, index);
-            return String.IsNullOrEmpty(rawUrl) ? "/" : rawUrl;
         }
 
         private static string EncodeS3Key(string key)

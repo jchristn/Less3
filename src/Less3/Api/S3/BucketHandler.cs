@@ -369,6 +369,10 @@ namespace Less3.Api.S3
                 _Settings.RegionString);
             bucket.TenantId = md.TenantId;
 
+            // CreateBucket may set the bucket's ownership controls with x-amz-object-ownership.
+            string objectOwnership = ctx.Http.Request.Headers["x-amz-object-ownership"];
+            if (objectOwnership != null) bucket.ObjectOwnership = ValidateObjectOwnership(objectOwnership.Trim(), header);
+
             // Validate ACL headers before creating anything.
             List<BucketAcl> acls = AclConverter.PolicyToBucketAcls(null, ctx.Http.Request.Headers, md.User, bucket.Id, md.User.Id, _Config, _Logging, header);
 
@@ -484,6 +488,108 @@ namespace Less3.Api.S3
             }
 
             _Logging.Info(header + "versioning on bucket " + bucket.Name + " set to " + vc.Status.ToString());
+        }
+
+        /// <summary>
+        /// GetBucketOwnershipControls. A bucket without ownership controls answers 404
+        /// OwnershipControlsNotFoundError, as in Amazon S3; its objects are owned by their writer.
+        /// </summary>
+        internal async Task<OwnershipControls> ReadOwnershipControls(S3Context ctx)
+        {
+            string header = Header(ctx);
+
+            RequestMetadata md = RequestValidator.ValidateAndGetMetadata(ctx, _Logging, header);
+            RequestValidator.ValidateAuthorization(md, _Logging, header);
+            RequestValidator.ValidateBucketExists(md, _Logging, header);
+
+            if (String.IsNullOrEmpty(md.Bucket.ObjectOwnership)
+                || !Enum.TryParse(md.Bucket.ObjectOwnership, false, out ObjectOwnershipEnum ownership))
+                throw new S3Exception(new Error(ErrorCode.OwnershipControlsNotFoundError));
+
+            return new OwnershipControls(ownership);
+        }
+
+        /// <summary>
+        /// PutBucketOwnershipControls. ObjectWriter and BucketOwnerPreferred are supported. BucketOwnerEnforced,
+        /// which disables ACLs, is not: Less3 authorizes requests with ACLs.
+        /// </summary>
+        internal async Task WriteOwnershipControls(S3Context ctx, OwnershipControls controls)
+        {
+            string header = Header(ctx);
+
+            RequestMetadata md = RequestValidator.ValidateAndGetMetadata(ctx, _Logging, header);
+            RequestValidator.ValidateAuthorization(md, _Logging, header);
+            RequestValidator.ValidateBucketExists(md, _Logging, header);
+
+            if (controls == null || controls.Rules == null || controls.Rules.Count != 1)
+            {
+                _Logging.Warn(header + "ownership controls must contain exactly one rule");
+                throw new S3Exception(new Error(ErrorCode.MalformedXML));
+            }
+
+            string ownership = ValidateObjectOwnership(controls.Rules[0].ObjectOwnership.ToString(), header);
+
+            Classes.Bucket bucket = _Config.GetBucketById(md.Bucket.TenantId, md.Bucket.Id);
+            if (bucket == null) throw new S3Exception(new Error(ErrorCode.NoSuchBucket));
+
+            bucket.ObjectOwnership = ownership;
+            if (!_Buckets.Update(bucket))
+            {
+                _Logging.Warn(header + "unable to update ownership controls on bucket " + bucket.Name);
+                throw new S3Exception(new Error(ErrorCode.InternalError));
+            }
+
+            _Logging.Info(header + "ownership controls on bucket " + bucket.Name + " set to " + ownership);
+        }
+
+        /// <summary>
+        /// DeleteBucketOwnershipControls. Objects are then owned by their writer.
+        /// </summary>
+        internal async Task DeleteOwnershipControls(S3Context ctx)
+        {
+            string header = Header(ctx);
+
+            RequestMetadata md = RequestValidator.ValidateAndGetMetadata(ctx, _Logging, header);
+            RequestValidator.ValidateAuthorization(md, _Logging, header);
+            RequestValidator.ValidateBucketExists(md, _Logging, header);
+
+            Classes.Bucket bucket = _Config.GetBucketById(md.Bucket.TenantId, md.Bucket.Id);
+            if (bucket == null) throw new S3Exception(new Error(ErrorCode.NoSuchBucket));
+            if (bucket.ObjectOwnership == null) return;
+
+            bucket.ObjectOwnership = null;
+            if (!_Buckets.Update(bucket))
+            {
+                _Logging.Warn(header + "unable to delete ownership controls on bucket " + bucket.Name);
+                throw new S3Exception(new Error(ErrorCode.InternalError));
+            }
+
+            _Logging.Info(header + "ownership controls on bucket " + bucket.Name + " deleted");
+        }
+
+        /// <summary>
+        /// Validate an object ownership value (PutBucketOwnershipControls, or CreateBucket's
+        /// x-amz-object-ownership header) and return the value to store.
+        /// </summary>
+        internal string ValidateObjectOwnership(string value, string header)
+        {
+            if (String.Equals(value, ObjectOwnershipEnum.ObjectWriter.ToString(), StringComparison.Ordinal)
+                || String.Equals(value, ObjectOwnershipEnum.BucketOwnerPreferred.ToString(), StringComparison.Ordinal))
+                return value;
+
+            if (String.Equals(value, ObjectOwnershipEnum.BucketOwnerEnforced.ToString(), StringComparison.Ordinal))
+            {
+                _Logging.Warn(header + "BucketOwnerEnforced ownership controls are not supported");
+                Error notImplemented = new Error(ErrorCode.NotImplemented);
+                notImplemented.Message = "Less3 does not support BucketOwnerEnforced object ownership, which disables ACLs. Use ObjectWriter or BucketOwnerPreferred.";
+                throw new S3Exception(notImplemented);
+            }
+
+            _Logging.Warn(header + "invalid object ownership value");
+            Error invalid = new Error(ErrorCode.InvalidArgument);
+            invalid.ArgumentName = "x-amz-object-ownership";
+            invalid.ArgumentValue = value;
+            throw new S3Exception(invalid);
         }
 
         internal async Task<ListMultipartUploadsResult> ReadMultipartUploads(S3Context ctx)

@@ -450,6 +450,37 @@ export const parseBucketACL = (xmlString: string): BucketACL => {
 };
 
 /**
+ * Parses an OwnershipControls XML response
+ * @param xmlString - The XML string from the API
+ * @returns The ObjectOwnership value of the first rule, or null when there is none
+ * @throws Error if the XML format is invalid
+ */
+export const parseOwnershipControls = (xmlString: string): string | null => {
+  const jsonResult = xmlToJson(xmlString);
+  const controls = jsonResult.OwnershipControls;
+
+  if (!controls) {
+    throw new Error('Invalid response format: OwnershipControls not found');
+  }
+
+  const rule = Array.isArray(controls.Rule) ? controls.Rule[0] : controls.Rule;
+  const value = extractXmlText(rule?.ObjectOwnership, '_text');
+  return value || null;
+};
+
+/**
+ * Generates XML string for bucket ownership controls
+ * @param objectOwnership - ObjectWriter or BucketOwnerPreferred
+ * @returns XML string for the PutBucketOwnershipControls request
+ */
+export const generateOwnershipControlsXml = (objectOwnership: string): string =>
+  `<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Rule>
+    <ObjectOwnership>${escapeXml(objectOwnership)}</ObjectOwnership>
+  </Rule>
+</OwnershipControls>`;
+
+/**
  * Generates XML string for bucket ACL
  * @param owner - Owner information
  * @param grants - Array of grants

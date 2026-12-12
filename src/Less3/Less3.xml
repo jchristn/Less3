@@ -69,6 +69,29 @@
             first. S3Server shapes delete markers and applies encoding-type=url, so values are returned unencoded.
             </summary>
         </member>
+        <member name="M:Less3.Api.S3.BucketHandler.ReadOwnershipControls(S3ServerLibrary.S3Context)">
+            <summary>
+            GetBucketOwnershipControls. A bucket without ownership controls answers 404
+            OwnershipControlsNotFoundError, as in Amazon S3; its objects are owned by their writer.
+            </summary>
+        </member>
+        <member name="M:Less3.Api.S3.BucketHandler.WriteOwnershipControls(S3ServerLibrary.S3Context,S3ServerLibrary.S3Objects.OwnershipControls)">
+            <summary>
+            PutBucketOwnershipControls. ObjectWriter and BucketOwnerPreferred are supported. BucketOwnerEnforced,
+            which disables ACLs, is not: Less3 authorizes requests with ACLs.
+            </summary>
+        </member>
+        <member name="M:Less3.Api.S3.BucketHandler.DeleteOwnershipControls(S3ServerLibrary.S3Context)">
+            <summary>
+            DeleteBucketOwnershipControls. Objects are then owned by their writer.
+            </summary>
+        </member>
+        <member name="M:Less3.Api.S3.BucketHandler.ValidateObjectOwnership(System.String,System.String)">
+            <summary>
+            Validate an object ownership value (PutBucketOwnershipControls, or CreateBucket's
+            x-amz-object-ownership header) and return the value to store.
+            </summary>
+        </member>
         <member name="T:Less3.Api.S3.ObjectHandler">
             <summary>
             Object APIs.
@@ -86,15 +109,46 @@
             A key or version that does not exist is reported as deleted, as Amazon S3 does.
             </summary>
         </member>
+        <member name="M:Less3.Api.S3.ObjectHandler.Post(S3ServerLibrary.S3Context)">
+            <summary>
+            Browser-based POST upload (POST /bucket with a multipart/form-data body). S3Server has read the form
+            fields before the file part, set the key, verified the policy signature (when signatures are enabled),
+            and decoded the policy. The form's credentials are only known after that validation, which runs after
+            PreRequestHandler, so the request is authenticated and authorized here, as a PutObject of the key.
+            </summary>
+        </member>
         <member name="M:Less3.Api.S3.ObjectHandler.Copy(S3ServerLibrary.S3Context)">
             <summary>
             CopyObject (PUT with x-amz-copy-source). The caller must be allowed to write the destination and
             read the source.
             </summary>
         </member>
+        <member name="M:Less3.Api.S3.ObjectHandler.NewObjectOwnerId(Less3.Classes.RequestMetadata,S3ServerLibrary.S3Context,System.Collections.Specialized.NameValueCollection)">
+            <summary>
+            The owner of a new object. Objects are owned by their writer, except in a bucket whose ownership
+            controls are BucketOwnerPreferred, where an object written with the bucket-owner-full-control canned
+            ACL is owned by the bucket owner, as in Amazon S3.
+            </summary>
+        </member>
+        <member name="M:Less3.Api.S3.ObjectHandler.PartSizesOf(Less3.Classes.Obj)">
+            <summary>
+            Part sizes of an object: those recorded by CompleteMultipartUpload, or one part of the whole object.
+            </summary>
+        </member>
+        <member name="M:Less3.Api.S3.ObjectHandler.MultipartPartsCount(Less3.Classes.Obj)">
+            <summary>
+            The x-amz-mp-parts-count of an object: its number of parts when it was assembled by
+            CompleteMultipartUpload, otherwise null (Amazon S3 sends no parts count for a single-part object).
+            </summary>
+        </member>
         <member name="T:Less3.Api.S3.ServiceHandler">
             <summary>
             Service APIs.
+            </summary>
+        </member>
+        <member name="M:Less3.Api.S3.ServiceHandler.EncodeContinuationToken(System.String)">
+            <summary>
+            The continuation token is opaque to clients: the base64url form of the last bucket name returned.
             </summary>
         </member>
         <member name="T:Less3.Classes.AdminHealthStatus">
@@ -215,6 +269,12 @@
         <member name="T:Less3.Classes.AuthManager">
             <summary>
             Authentication manager.
+            </summary>
+        </member>
+        <member name="M:Less3.Classes.AuthManager.AuthorizeBucketRequest(S3ServerLibrary.S3Context,Less3.Classes.RequestMetadata,S3ServerLibrary.S3RequestType)">
+            <summary>
+            Authorize a bucket operation as the given request type (for example ownership controls as the
+            bucket ACP operations they correspond to).
             </summary>
         </member>
         <member name="M:Less3.Classes.AuthManager.ForObject(Less3.Classes.RequestMetadata,Less3.Classes.Bucket,Less3.Classes.BucketClient,Less3.Classes.Obj)">
@@ -472,6 +532,20 @@
             Amazon S3 does not allow a versioned bucket to return to the unversioned state, so a
             request to disable versioning on a versioned bucket sets this flag instead.
             </summary>
+        </member>
+        <member name="P:Less3.Classes.Bucket.ObjectOwnership">
+            <summary>
+            The bucket's S3 object ownership setting (PutBucketOwnershipControls): ObjectWriter or
+            BucketOwnerPreferred. Null when the bucket has no ownership controls, in which case objects are
+            owned by the writer, as with ObjectWriter.
+            </summary>
+        </member>
+        <member name="M:Less3.Classes.Bucket.IsValidObjectOwnership(System.String)">
+            <summary>
+            Indicates whether a value may be stored in ObjectOwnership: null, ObjectWriter, or BucketOwnerPreferred.
+            </summary>
+            <param name="value">Value.</param>
+            <returns>True if valid.</returns>
         </member>
         <member name="P:Less3.Classes.Bucket.EnablePublicWrite">
             <summary>
@@ -1577,6 +1651,13 @@
         <member name="P:Less3.Classes.Obj.Metadata">
             <summary>
             User-defined metadata stored as JSON.
+            </summary>
+        </member>
+        <member name="P:Less3.Classes.Obj.PartSizes">
+            <summary>
+            Sizes of the parts of an object assembled by CompleteMultipartUpload, in part order, as a
+            comma-separated list of byte counts. Null for an object stored in one request, which has one part.
+            GetObject and HeadObject with partNumber use it to serve one part.
             </summary>
         </member>
         <member name="F:Less3.Classes.Obj.ExpirationUtc">

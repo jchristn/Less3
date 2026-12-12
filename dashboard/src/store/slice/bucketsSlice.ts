@@ -12,6 +12,8 @@ import {
   generateBucketTaggingXml,
   parseBucketACL,
   generateBucketACLXml,
+  parseOwnershipControls,
+  generateOwnershipControlsXml,
   type ListBucketResult,
 } from '#/utils/xmlUtils';
 import type {
@@ -52,12 +54,20 @@ import type {
   WriteObjectACLResponse,
   GetObjectACLParams,
   GetObjectACLResponse,
+  GetBucketOwnershipControlsParams,
+  GetBucketOwnershipControlsResponse,
+  WriteBucketOwnershipControlsParams,
+  WriteBucketOwnershipControlsResponse,
+  DeleteBucketOwnershipControlsParams,
+  DeleteBucketOwnershipControlsResponse,
+  BucketObjectOwnership,
 } from './bucketsTypes';
 import { DashboardStatsSliceTags } from './dashboardStatsSlice';
 
 export enum BucketsSliceTags {
   BUCKETS = 'BUCKETS',
   BUCKET_TAGS = 'BUCKET_TAGS',
+  BUCKET_OWNERSHIP = 'BUCKET_OWNERSHIP',
 }
 
 // Re-export types for convenience
@@ -99,12 +109,20 @@ export type {
   WriteObjectACLResponse,
   GetObjectACLParams,
   GetObjectACLResponse,
+  GetBucketOwnershipControlsParams,
+  GetBucketOwnershipControlsResponse,
+  WriteBucketOwnershipControlsParams,
+  WriteBucketOwnershipControlsResponse,
+  DeleteBucketOwnershipControlsParams,
+  DeleteBucketOwnershipControlsResponse,
+  BucketObjectOwnership,
 };
 
 const enhancedSdk = sdkSlice.enhanceEndpoints({
   addTagTypes: [
     BucketsSliceTags.BUCKETS,
     BucketsSliceTags.BUCKET_TAGS,
+    BucketsSliceTags.BUCKET_OWNERSHIP,
     DashboardStatsSliceTags.DASHBOARD_STATS,
   ],
 });
@@ -134,6 +152,11 @@ const getBucketTags = (bucket: Pick<Bucket, 'Id' | 'Name'> | string) => [
 
 const getBucketTagsCacheTag = (bucketName: string) => ({
   type: BucketsSliceTags.BUCKET_TAGS as const,
+  id: bucketName,
+});
+
+const getBucketOwnershipCacheTag = (bucketName: string) => ({
+  type: BucketsSliceTags.BUCKET_OWNERSHIP as const,
   id: bucketName,
 });
 
@@ -811,6 +834,124 @@ const bucketsSliceInstance = enhancedSdk.injectEndpoints({
         }
       },
     }),
+    getBucketOwnershipControls: build.query<GetBucketOwnershipControlsResponse, GetBucketOwnershipControlsParams>({
+      async queryFn({ bucketName }) {
+        try {
+          const response = await s3Fetch(`/${bucketName}?ownershipControls`, {
+            method: 'GET',
+            cache: 'no-store',
+          });
+
+          if (!response.ok) {
+            const errorMessage = await readBackendErrorMessage(response, 'Failed to get bucket ownership controls');
+
+            // A bucket without ownership controls answers 404 OwnershipControlsNotFoundError: not set.
+            if (response.status === 404 && errorMessage.includes('OwnershipControlsNotFoundError')) {
+              return {
+                data: {
+                  objectOwnership: null,
+                },
+              };
+            }
+
+            return {
+              error: {
+                status: response.status,
+                data: errorMessage,
+              },
+            };
+          }
+
+          const xmlText = await response.text();
+          return {
+            data: {
+              objectOwnership: parseOwnershipControls(xmlText),
+            },
+          };
+        } catch (error) {
+          return {
+            error: toRtkQueryError(error, 'Failed to get bucket ownership controls'),
+          };
+        }
+      },
+      providesTags: (_result, _error, { bucketName }) => [getBucketOwnershipCacheTag(bucketName)],
+    }),
+
+    writeBucketOwnershipControls: build.mutation<
+      WriteBucketOwnershipControlsResponse,
+      WriteBucketOwnershipControlsParams
+    >({
+      async queryFn({ bucketName, objectOwnership }) {
+        try {
+          const response = await s3Fetch(`/${bucketName}?ownershipControls`, {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/xml',
+            },
+            body: generateOwnershipControlsXml(objectOwnership),
+          });
+
+          if (!response.ok) {
+            return {
+              error: {
+                status: response.status,
+                data: await readBackendErrorMessage(response, 'Failed to write bucket ownership controls'),
+              },
+            };
+          }
+
+          return {
+            data: {
+              success: true,
+            },
+          };
+        } catch (error) {
+          return {
+            error: toRtkQueryError(error, 'Failed to write bucket ownership controls'),
+          };
+        }
+      },
+      invalidatesTags: (_result, _error, { bucketName }) => [
+        getBucketOwnershipCacheTag(bucketName),
+        { type: BucketsSliceTags.BUCKETS, id: 'LIST' },
+      ],
+    }),
+
+    deleteBucketOwnershipControls: build.mutation<
+      DeleteBucketOwnershipControlsResponse,
+      DeleteBucketOwnershipControlsParams
+    >({
+      async queryFn({ bucketName }) {
+        try {
+          const response = await s3Fetch(`/${bucketName}?ownershipControls`, {
+            method: 'DELETE',
+          });
+
+          if (!response.ok) {
+            return {
+              error: {
+                status: response.status,
+                data: await readBackendErrorMessage(response, 'Failed to delete bucket ownership controls'),
+              },
+            };
+          }
+
+          return {
+            data: {
+              success: true,
+            },
+          };
+        } catch (error) {
+          return {
+            error: toRtkQueryError(error, 'Failed to delete bucket ownership controls'),
+          };
+        }
+      },
+      invalidatesTags: (_result, _error, { bucketName }) => [
+        getBucketOwnershipCacheTag(bucketName),
+        { type: BucketsSliceTags.BUCKETS, id: 'LIST' },
+      ],
+    }),
   }),
 });
 
@@ -838,4 +979,7 @@ export const {
   useGetBucketACLQuery,
   useWriteObjectACLMutation,
   useGetObjectACLQuery,
+  useGetBucketOwnershipControlsQuery,
+  useWriteBucketOwnershipControlsMutation,
+  useDeleteBucketOwnershipControlsMutation,
 } = bucketsSliceInstance;

@@ -12,6 +12,8 @@ const mockWriteBucketACL = jest.fn();
 const mockRefetch = jest.fn();
 const mockRefetchTags = jest.fn();
 const mockRefetchACL = jest.fn();
+const mockWriteOwnership = jest.fn();
+const mockDeleteOwnership = jest.fn();
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -55,6 +57,15 @@ jest.mock("#/store/slice/bucketsSlice", () => ({
     error: null,
     refetch: mockRefetchACL,
   }),
+  useGetBucketOwnershipControlsQuery: () => ({
+    data: { objectOwnership: "ObjectWriter" },
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+  }),
+  useWriteBucketOwnershipControlsMutation: () => [mockWriteOwnership, { isLoading: false }],
+  useDeleteBucketOwnershipControlsMutation: () => [mockDeleteOwnership, { isLoading: false }],
 }));
 
 jest.mock("#/store/slice/dashboardStatsSlice", () => ({
@@ -284,6 +295,25 @@ describe("BucketsPage", () => {
           // Check that modal title contains "Read ACL" or "View ACL"
           const modalTitle = within(modal).getByText(/Read ACL|View ACL/i);
           expect(modalTitle).toBeInTheDocument();
+        }, { timeout: 3000 });
+      }
+    }, 10000);
+
+    it("should open object ownership modal", async () => {
+      renderWithRedux(<BucketsPage />);
+      await waitFor(() => {
+        expect(screen.getByText("test-bucket")).toBeInTheDocument();
+      }, { timeout: 3000 });
+      const moreButtons = screen.getAllByRole("button");
+      const moreButton = moreButtons.find((btn) => btn.querySelector(".anticon-more"));
+      if (moreButton) {
+        await userEvent.click(moreButton);
+        const ownershipButton = await findDropdownMenuItem("Object Ownership");
+        await userEvent.click(ownershipButton);
+        await waitFor(() => {
+          const modal = screen.getByRole("dialog");
+          expect(within(modal).getByText(/Object Ownership - test-bucket/)).toBeInTheDocument();
+          expect(within(modal).getByTestId("current-object-ownership")).toHaveTextContent("ObjectWriter");
         }, { timeout: 3000 });
       }
     }, 10000);

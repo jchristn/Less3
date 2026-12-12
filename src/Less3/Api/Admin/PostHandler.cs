@@ -145,6 +145,12 @@ namespace Less3.Api.Admin
                 return;
             }
 
+            if (bucket == null || !Bucket.IsValidObjectOwnership(bucket.ObjectOwnership))
+            {
+                await ctx.Response.Send(S3ServerLibrary.S3Objects.ErrorCode.InvalidRequest);
+                return;
+            }
+
             Bucket tempBucket = _Config.GetBucketByName(bucket.TenantId, bucket.Name);
             if (tempBucket != null)
             {

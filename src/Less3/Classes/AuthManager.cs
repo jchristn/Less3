@@ -446,6 +446,16 @@ namespace Less3.Classes
         internal RequestMetadata AuthorizeBucketRequest(S3Context ctx, RequestMetadata md)
         {
             if (ctx == null) throw new ArgumentNullException(nameof(ctx));
+            return AuthorizeBucketRequest(ctx, md, ctx.Request.RequestType);
+        }
+
+        /// <summary>
+        /// Authorize a bucket operation as the given request type (for example ownership controls as the
+        /// bucket ACP operations they correspond to).
+        /// </summary>
+        internal RequestMetadata AuthorizeBucketRequest(S3Context ctx, RequestMetadata md, S3RequestType requestType)
+        {
+            if (ctx == null) throw new ArgumentNullException(nameof(ctx));
             if (md == null) throw new ArgumentNullException(nameof(md));
 
             string header = "[" + ctx.Http.Request.Source.IpAddress + ":" + ctx.Http.Request.Source.Port + " " + ctx.Http.Request.Method.ToString() + " " + ctx.Http.Request.Url.RawWithoutQuery + "] AuthorizeBucketRequest ";
@@ -454,7 +464,7 @@ namespace Less3.Classes
 
             #region Check-for-Bucket-Write
 
-            if (ctx.Request.RequestType == S3RequestType.BucketWrite && md.Authentication == AuthenticationResult.Authenticated)
+            if (requestType == S3RequestType.BucketWrite && md.Authentication == AuthenticationResult.Authenticated)
             {
                 if (TryAuthorizeRbac(md, "Bucket", "Create", null, out bool permitted, out string reason))
                 {
@@ -495,7 +505,7 @@ namespace Less3.Classes
 
             if (md.Bucket != null)
             {
-                switch (ctx.Request.RequestType)
+                switch (requestType)
                 {
                     case S3RequestType.BucketExists:
                     case S3RequestType.BucketRead:
@@ -527,7 +537,7 @@ namespace Less3.Classes
 
             if (md.BucketAcls != null && md.BucketAcls.Count > 0)
             {
-                switch (ctx.Request.RequestType)
+                switch (requestType)
                 {
                     case S3RequestType.BucketExists:
                     case S3RequestType.BucketRead:
@@ -589,7 +599,7 @@ namespace Less3.Classes
             if (TryAuthorizeRbac(
                 md,
                 "Bucket",
-                OperationForBucketRequest(ctx.Request.RequestType),
+                OperationForBucketRequest(requestType),
                 md.Bucket != null ? md.Bucket.Id : null,
                 out bool rbacPermitted,
                 out string rbacReason))
@@ -622,7 +632,7 @@ namespace Less3.Classes
 
             if (md.BucketAcls != null && md.BucketAcls.Count > 0)
             {
-                switch (ctx.Request.RequestType)
+                switch (requestType)
                 {
                     case S3RequestType.BucketExists:
                     case S3RequestType.BucketRead:
@@ -673,7 +683,7 @@ namespace Less3.Classes
 
             if (md.BucketAcls != null && md.BucketAcls.Count > 0)
             {
-                switch (ctx.Request.RequestType)
+                switch (requestType)
                 {
                     case S3RequestType.BucketExists:
                     case S3RequestType.BucketRead:

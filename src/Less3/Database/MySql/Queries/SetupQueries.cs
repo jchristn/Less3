@@ -128,6 +128,7 @@ namespace Less3.Database.MySql.Queries
                     enablepublicwrite TINYINT(1) NOT NULL DEFAULT 0,
                     enablepublicread TINYINT(1) NOT NULL DEFAULT 0,
                     versioningsuspended TINYINT(1) NOT NULL DEFAULT 0,
+                    objectownership VARCHAR(32),
                     createdutc DATETIME(6) NOT NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -153,6 +154,7 @@ namespace Less3.Database.MySql.Queries
                     metadata TEXT,
                     expirationutc DATETIME(6),
                     nullversion TINYINT(1) NOT NULL DEFAULT 0,
+                    partsizes TEXT,
                     keyhash CHAR(64) CHARACTER SET ascii GENERATED ALWAYS AS (SHA2(`key`, 256)) STORED
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

@@ -168,6 +168,7 @@ namespace Less3.Database.SqlServer.Queries
                     enablepublicwrite BIT NOT NULL DEFAULT 0,
                     enablepublicread BIT NOT NULL DEFAULT 0,
                     versioningsuspended BIT NOT NULL DEFAULT 0,
+                    objectownership VARCHAR(32),
                     createdutc NVARCHAR(64) NOT NULL
                 );
 
@@ -201,6 +202,7 @@ namespace Less3.Database.SqlServer.Queries
                     metadata NVARCHAR(MAX),
                     expirationutc NVARCHAR(64),
                     nullversion BIT NOT NULL DEFAULT 0,
+                    partsizes NVARCHAR(MAX),
                     keyhash AS CAST(HASHBYTES('SHA2_256', [key]) AS BINARY(32)) PERSISTED
                 );
 

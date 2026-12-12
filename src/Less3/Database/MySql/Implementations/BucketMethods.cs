@@ -154,6 +154,7 @@ namespace Less3.Database.MySql.Implementations
             bucket.DiskDirectory = row["diskdirectory"] != null && row["diskdirectory"] != DBNull.Value ? row["diskdirectory"].ToString() : null;
             bucket.EnableVersioning = ControlPlaneDataMapper.BoolValue(row, "enableversioning");
             bucket.VersioningSuspended = ControlPlaneDataMapper.BoolValue(row, "versioningsuspended");
+            bucket.ObjectOwnership = ControlPlaneDataMapper.StringValue(row, "objectownership");
             bucket.EnablePublicWrite = ControlPlaneDataMapper.BoolValue(row, "enablepublicwrite");
             bucket.EnablePublicRead = ControlPlaneDataMapper.BoolValue(row, "enablepublicread");
             bucket.CreatedUtc = DateTime.Parse(row["createdutc"].ToString());

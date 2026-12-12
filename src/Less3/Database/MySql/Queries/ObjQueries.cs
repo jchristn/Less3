@@ -11,7 +11,7 @@ namespace Less3.Database.MySql.Queries
                 ? "'" + obj.ExpirationUtc.Value.ToString(Sanitizer.TimestampFormat) + "'"
                 : "NULL";
 
-            return "INSERT INTO objects (id, tenant_id, bucket_id, owner_id, author_id, `key`, contenttype, contentlength, version, etag, retention, blobfilename, isfolder, deletemarker, md5, createdutc, lastupdateutc, lastaccessutc, metadata, expirationutc, nullversion) VALUES ("
+            return "INSERT INTO objects (id, tenant_id, bucket_id, owner_id, author_id, `key`, contenttype, contentlength, version, etag, retention, blobfilename, isfolder, deletemarker, md5, createdutc, lastupdateutc, lastaccessutc, metadata, expirationutc, nullversion, partsizes) VALUES ("
                 + "'" + Sanitizer.SanitizeString(obj.Id) + "', "
                 + "'" + Sanitizer.SanitizeString(obj.TenantId) + "', "
                 + "'" + Sanitizer.SanitizeString(obj.BucketId) + "', "
@@ -32,7 +32,8 @@ namespace Less3.Database.MySql.Queries
                 + "'" + obj.LastAccessUtc.ToString(Sanitizer.TimestampFormat) + "', "
                 + "'" + Sanitizer.SanitizeString(obj.Metadata) + "', "
                 + expirationUtc + ", "
-                + (obj.NullVersion ? 1 : 0)
+                + (obj.NullVersion ? 1 : 0) + ", "
+                + (obj.PartSizes != null ? "'" + Sanitizer.SanitizeString(obj.PartSizes) + "'" : "NULL")
                 + ");";
         }
 
@@ -83,7 +84,8 @@ namespace Less3.Database.MySql.Queries
                 + "lastaccessutc = '" + obj.LastAccessUtc.ToString(Sanitizer.TimestampFormat) + "', "
                 + "metadata = '" + Sanitizer.SanitizeString(obj.Metadata) + "', "
                 + "expirationutc = " + expirationUtc + ", "
-                + "nullversion = " + (obj.NullVersion ? 1 : 0) + " "
+                + "nullversion = " + (obj.NullVersion ? 1 : 0) + ", "
+                + "partsizes = " + (obj.PartSizes != null ? "'" + Sanitizer.SanitizeString(obj.PartSizes) + "'" : "NULL") + " "
                 + "WHERE id = '" + Sanitizer.SanitizeString(obj.Id) + "';";
         }
 

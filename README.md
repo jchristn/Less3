@@ -55,6 +55,10 @@ Full instructions, including uninstalling and running Less3 as a Linux service, 
 
 ## Current Version
 
+v4.1.5
+
+- S3Server 8.2.0: request bodies sent with `Transfer-Encoding: chunked` (including `aws-chunked` bodies from the AWS SDK for JavaScript v3) are stored correctly, and a truncated body is answered `400 IncompleteBody`; ListBuckets paging (`max-buckets`, `continuation-token`, `prefix`, `bucket-region`); GetObject and HeadObject with `partNumber`; bucket ownership controls; browser-based POST uploads; unsupported subresources answered `501`/`405` instead of running the plain bucket or object operation; and virtual-hosted-style buckets taken from the `Host` header. Schema migrations run automatically on startup. The Docker images remain tagged `v4.1.0`
+
 v4.1.4
 
 - Fixed objects staying locked, so later overwrites and deletes failed with `500`, after a GET of a zero-byte object or an abandoned download. Security update to `System.Security.Cryptography.Pkcs`, and S3Server 8.1.5 and Watson 8.0.4. No protocol or schema changes. The Docker images remain tagged `v4.1.0`
@@ -275,7 +279,7 @@ Should you encounter a discrepancy between how Less3 operates and how AWS S3 ope
 Less3 implements the following AWS S3 APIs. For a complete compatibility matrix, refer to the 'assets' directory.
 
 ### Service APIs
-- **ListBuckets** - List all buckets
+- **ListBuckets** - List buckets in name order, with paging (`max-buckets`, `continuation-token`) and filtering (`prefix`, `bucket-region`)
 
 ### Bucket APIs
 - **CreateBucket** (Write) - Create a new bucket
@@ -292,6 +296,7 @@ Less3 implements the following AWS S3 APIs. For a complete compatibility matrix,
 - **PutBucketVersioning** (WriteVersioning) - Set bucket versioning (no MFA delete support)
 - **GetBucketLocation** (ReadLocation) - Get bucket location/region
 - **ListMultipartUploads** (ReadMultipartUploads) - List in-progress multipart uploads
+- **GetBucketOwnershipControls** / **PutBucketOwnershipControls** / **DeleteBucketOwnershipControls** - Object ownership: `ObjectWriter`, or `BucketOwnerPreferred` (objects written with the `bucket-owner-full-control` canned ACL belong to the bucket owner). Also settable with `x-amz-object-ownership` on CreateBucket
 
 ### Object APIs
 - **PutObject** (Write) - Upload an object
@@ -305,6 +310,8 @@ Less3 implements the following AWS S3 APIs. For a complete compatibility matrix,
 - **PutObjectTagging** (WriteTagging) - Set object tags
 - **DeleteObjectTagging** (DeleteTagging) - Delete object tags
 - **GetObject with Range** (ReadRange) - Download partial object content
+- **GetObject / HeadObject with partNumber** - Read one part of an object (`206` with `Content-Range`, and `x-amz-mp-parts-count` for an object assembled by CompleteMultipartUpload)
+- **PostObject** (Post) - Browser-based form upload (`POST /bucket` with `multipart/form-data`), as produced by boto3 `generate_presigned_post` and the JavaScript SDK's `createPresignedPost`. The policy signature, expiration, conditions, and `content-length-range` are enforced, and the signing user needs write access to the bucket
 
 ### Multipart Upload APIs
 - **CreateMultipartUpload** (InitiateMultipartUpload) - Start a multipart upload
@@ -320,6 +327,8 @@ Less3 aims to faithfully implement S3 API behavior. However, there are a few min
 - **Version IDs**: Stored as integers internally rather than opaque strings (e.g., `1`, `2`, `3` instead of AWS-style strings)
 - **Region**: Defaults to `us-west-1` (configurable via `RegionString` in system.json)
 - **Signature Validation**: Can be enabled/disabled via `ValidateSignatures` setting (enabled by default)
+- **Object Ownership**: `BucketOwnerEnforced` (which disables ACLs) is answered `501 NotImplemented`, because Less3 authorizes requests with ACLs. A bucket without ownership controls behaves as `ObjectWriter`
+- **Unsupported Subresources**: A request for a subresource Less3 does not implement (for example `?cors`, `?policy`, `?lifecycle`) is answered `501 NotImplemented`, or `405 MethodNotAllowed` where Amazon S3 does not accept the method; it never falls through to the plain bucket or object operation
 
 If you encounter incompatibilities or unexpected behavior with supported APIs, please file an issue with:
 - Description of the expected behavior
@@ -340,9 +349,8 @@ Less3 supports both S3 URL styles for accessing buckets and objects:
 - **Format**: `http://bucket.hostname:port/key`
 - **Configuration Requirements**:
   1. Set `BaseDomain` to your base domain (e.g., `.localhost` - note the leading period)
-  2. Set `Webserver.Hostname` to `*` (wildcard listener)
-  3. Run Less3 with administrative/root privileges
-  4. Ensure DNS resolves bucket subdomains to your Less3 server (e.g., `mybucket.localhost`)
+  2. Ensure DNS resolves bucket subdomains to your Less3 server (e.g., `mybucket.localhost`)
+- **How the bucket is found**: from the request's `Host` header, whatever address Less3 listens on. A host under the base domain names the bucket; the bare base domain itself (e.g. `localhost`), an IP address, or any other host name is path-style. A wildcard `Webserver.Hostname` (which needs administrative/root privileges) is only needed to accept connections on every interface
 - **Example**: `http://mybucket.localhost:8000/myfile.txt`
 - **Use Case**: Production environments, AWS S3-like URL structure
 

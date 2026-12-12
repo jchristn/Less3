@@ -239,11 +239,22 @@ namespace Less3.Api.S3
 
                 CheckConditionalRequest(ctx, obj);
 
+                // HeadObject with partNumber describes that part: 206 with its Content-Range, and the parts
+                // count of a multipart object. A part number past the last part is 416 InvalidPartNumber.
+                ObjectByteRange part = ctx.Request.RequestedPartNumber != null ? SelectPart(obj, ctx.Request.RequestedPartNumber.Value, header) : null;
+
                 AddVersionHeader(md, obj, ctx);
                 AddObjectMetadataHeaders(obj, ctx, header);
 
-                ObjectMetadata metadata = new ObjectMetadata(obj.Key, obj.LastUpdateUtc, EtagOf(obj), obj.ContentLength, new Owner(obj.OwnerId, null));
+                ObjectMetadata metadata = new ObjectMetadata(obj.Key, obj.LastUpdateUtc, EtagOf(obj), part != null ? part.Length : obj.ContentLength, new Owner(obj.OwnerId, null));
                 metadata.ContentType = ResponseContentType(ctx, obj);
+                if (part != null)
+                {
+                    metadata.ContentRangeStart = part.Start;
+                    metadata.TotalSize = obj.ContentLength;
+                    metadata.PartsCount = MultipartPartsCount(obj);
+                }
+
                 return metadata;
             }
             finally
@@ -271,14 +282,24 @@ namespace Less3.Api.S3
 
                 CheckConditionalRequest(ctx, obj);
 
-                ObjectReadResult read = OpenForRead(ctx, md, obj, reference, null);
+                // GetObject with partNumber serves that part of the version actually read (S3Server has already
+                // rejected partNumber together with Range). An object stored in one request has one part.
+                int? partNumber = ctx.Request.RequestedPartNumber;
+                ObjectReadResult read = OpenForRead(ctx, md, obj, reference, partNumber != null ? (served => SelectPart(served, partNumber.Value, header)) : null);
                 Less3Telemetry.ObjectStage(activity, "GetObject", "storage_open", sw.Elapsed.TotalMilliseconds);
 
                 Obj servedObj = read.Object;
                 AddVersionHeader(md, servedObj, ctx);
                 AddObjectMetadataHeaders(servedObj, ctx, header);
 
-                return new S3Object(servedObj.Key, md.BucketClient.VersionIdString(servedObj), IsLatest(md, servedObj), servedObj.LastUpdateUtc, EtagOf(servedObj), servedObj.ContentLength, GetOwnerFromUserId(servedObj.OwnerId), read.Data, ResponseContentType(ctx, servedObj));
+                if (partNumber == null)
+                    return new S3Object(servedObj.Key, md.BucketClient.VersionIdString(servedObj), IsLatest(md, servedObj), servedObj.LastUpdateUtc, EtagOf(servedObj), servedObj.ContentLength, GetOwnerFromUserId(servedObj.OwnerId), read.Data, ResponseContentType(ctx, servedObj));
+
+                S3Object partObj = new S3Object(servedObj.Key, md.BucketClient.VersionIdString(servedObj), IsLatest(md, servedObj), servedObj.LastUpdateUtc, EtagOf(servedObj), read.Length, GetOwnerFromUserId(servedObj.OwnerId), read.Data, ResponseContentType(ctx, servedObj));
+                partObj.ContentRangeStart = read.Start;
+                partObj.TotalSize = servedObj.ContentLength;
+                partObj.PartsCount = MultipartPartsCount(servedObj);
+                return partObj;
             }
             finally
             {
@@ -396,7 +417,7 @@ namespace Less3.Api.S3
             obj.Id = Less3.Helpers.IdGenerator.GenerateObjectId();
             obj.TenantId = md.Bucket.TenantId;
             obj.AuthorId = RequesterId(md, ctx);
-            obj.OwnerId = RequesterId(md, ctx);
+            obj.OwnerId = NewObjectOwnerId(md, ctx, ctx.Http.Request.Headers);
             obj.BlobFilename = obj.Id;
             obj.Key = ctx.Request.Key;
             obj.ContentType = RequestContentType(ctx);
@@ -407,7 +428,7 @@ namespace Less3.Api.S3
 
             // Validate ACL and tagging headers before storing anything, so a bad grant or tag set is
             // rejected without leaving an object behind.
-            List<ObjectAcl> acls = AclsFromHeaders(md, ctx, obj.Id, header);
+            List<ObjectAcl> acls = AclsFromHeaders(md, ctx.Http.Request.Headers, obj.Id, header);
             List<ObjectTag> tags = TagsFromHeader(ctx, header);
 
             string tempFilename = _Settings.Storage.TempDirectory + Less3.Helpers.IdGenerator.GenerateObjectId();
@@ -445,6 +466,118 @@ namespace Less3.Api.S3
 
             ctx.Response.Headers.Add("ETag", "\"" + obj.Etag + "\"");
             AddVersionHeader(md, obj, ctx);
+        }
+
+        /// <summary>
+        /// Browser-based POST upload (POST /bucket with a multipart/form-data body). S3Server has read the form
+        /// fields before the file part, set the key, verified the policy signature (when signatures are enabled),
+        /// and decoded the policy. The form's credentials are only known after that validation, which runs after
+        /// PreRequestHandler, so the request is authenticated and authorized here, as a PutObject of the key.
+        /// </summary>
+        internal async Task<PostObjectResult> Post(S3Context ctx)
+        {
+            string header = Header(ctx);
+            NameValueCollection fields = ctx.Request.PostFields;
+
+            // With signature validation off, S3Server does not read the credential from the form; take it from
+            // the same fields the signature would use, as Less3 trusts the access key of any request then.
+            if (String.IsNullOrEmpty(ctx.Request.AccessKey)) ctx.Request.AccessKey = PostAccessKey(fields);
+
+            RequestMetadata md = _Auth.AuthenticateAndBuildMetadata(ctx);
+            md = _Auth.AuthorizeObjectRequest(ctx, md, S3RequestType.ObjectWrite);
+            ctx.Metadata = md;
+
+            RequestValidator.ValidateAuthorization(md, _Logging, header);
+            RequestValidator.ValidateBucketExists(md, _Logging, header);
+
+            PostPolicy policy = ctx.Request.PostPolicy;
+            if (policy != null)
+            {
+                Error policyError = policy.Evaluate(fields, ctx.Request.Bucket, null);
+                if (policyError != null)
+                {
+                    _Logging.Warn(header + "POST upload does not satisfy its policy: " + policyError.Message);
+                    throw new S3Exception(policyError);
+                }
+            }
+
+            // Form fields stand in for the headers of a PutObject: Content-Type, Cache-Control and the other
+            // stored system headers, x-amz-meta-*, the acl field (x-amz-acl), and x-amz-grant-*.
+            NameValueCollection formHeaders = new NameValueCollection(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in fields.AllKeys)
+            {
+                if (String.IsNullOrEmpty(name)) continue;
+                formHeaders[name] = fields[name];
+            }
+
+            if (!String.IsNullOrEmpty(fields["acl"])) formHeaders["x-amz-acl"] = fields["acl"];
+
+            DateTime ts = DateTime.UtcNow;
+
+            Obj obj = new Obj();
+            obj.Id = Less3.Helpers.IdGenerator.GenerateObjectId();
+            obj.TenantId = md.Bucket.TenantId;
+            obj.AuthorId = RequesterId(md, ctx);
+            obj.OwnerId = NewObjectOwnerId(md, ctx, formHeaders);
+            obj.BlobFilename = obj.Id;
+            obj.Key = ctx.Request.Key;
+            obj.ContentType = !String.IsNullOrWhiteSpace(fields["Content-Type"]) ? fields["Content-Type"] : "binary/octet-stream";
+            obj.CreatedUtc = ts;
+            obj.LastAccessUtc = ts;
+            obj.LastUpdateUtc = ts;
+            obj.Metadata = SerializeMetadata(ExtractMetadataFromHeaders(formHeaders));
+
+            List<ObjectAcl> acls = AclsFromHeaders(md, formHeaders, obj.Id, header);
+            List<ObjectTag> tags = TagsFromPostField(fields["tagging"], header);
+
+            string tempFilename = _Settings.Storage.TempDirectory + Less3.Helpers.IdGenerator.GenerateObjectId();
+
+            try
+            {
+                using (FileStream fs = new FileStream(tempFilename, FileMode.Create, FileAccess.Write))
+                {
+                    await ctx.Request.PostFile.CopyToAsync(fs, 65536).ConfigureAwait(false);
+                    obj.ContentLength = fs.Length;
+                }
+
+                if (policy != null)
+                {
+                    Error sizeError = policy.Evaluate(fields, ctx.Request.Bucket, obj.ContentLength);
+                    if (sizeError != null)
+                    {
+                        _Logging.Warn(header + "POST upload file of " + obj.ContentLength + " bytes is outside the policy's content-length-range");
+                        throw new S3Exception(sizeError);
+                    }
+                }
+
+                if (obj.ContentLength == 0 && obj.Key.EndsWith("/")) obj.IsFolder = true;
+
+                using (FileStream fs = new FileStream(tempFilename, FileMode.Open, FileAccess.Read))
+                {
+                    md.BucketClient.AddObject(obj, fs, null, acls, tags);
+                }
+            }
+            catch (S3Exception)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                _Logging.Warn(header + "failure while storing POST upload " + ctx.Request.Bucket + "/" + ctx.Request.Key + " using tempfile " + tempFilename);
+                _Logging.Exception(e, "ObjectHandler", "Post");
+                throw new S3Exception(new Error(ErrorCode.InternalError), e);
+            }
+            finally
+            {
+                if (File.Exists(tempFilename)) File.Delete(tempFilename);
+            }
+
+            _Logging.Info(header + "stored POST upload " + ctx.Request.Bucket + "/" + obj.Key);
+
+            PostObjectResult result = new PostObjectResult();
+            result.ETag = "\"" + obj.Etag + "\"";
+            if (md.BucketClient.VersioningConfigured) result.VersionId = md.BucketClient.VersionIdString(obj);
+            return result;
         }
 
         internal async Task WriteAcl(S3Context ctx, AccessControlPolicy acp)
@@ -522,7 +655,7 @@ namespace Less3.Api.S3
             upload.CreatedUtc = ts;
             upload.LastAccessUtc = ts;
             upload.ExpirationUtc = ts.AddSeconds(60 * 60 * 24 * 7);
-            upload.OwnerId = RequesterId(md, ctx);
+            upload.OwnerId = NewObjectOwnerId(md, ctx, ctx.Http.Request.Headers);
             upload.AuthorId = RequesterId(md, ctx);
             upload.ContentType = RequestContentType(ctx);
             upload.Metadata = SerializeMetadata(ExtractMetadataFromHeaders(ctx.Http.Request.Headers));
@@ -619,7 +752,7 @@ namespace Less3.Api.S3
                 Obj obj = new Obj();
                 obj.TenantId = md.Bucket.TenantId;
                 obj.AuthorId = RequesterId(md, ctx);
-                obj.OwnerId = RequesterId(md, ctx);
+                obj.OwnerId = !String.IsNullOrEmpty(uploadRecord.OwnerId) ? uploadRecord.OwnerId : RequesterId(md, ctx);
                 obj.Id = Less3.Helpers.IdGenerator.GenerateObjectId();
                 obj.BlobFilename = obj.Id;
                 obj.Key = ctx.Request.Key;
@@ -663,6 +796,7 @@ namespace Less3.Api.S3
                     }
 
                     obj.ContentLength = totalLength;
+                    obj.PartSizes = String.Join(",", selectedParts.Select(p => p.PartLength.ToString(CultureInfo.InvariantCulture)));
 
                     using (FileStream fs = new FileStream(tempFilename, FileMode.Open, FileAccess.Read))
                     {
@@ -1104,8 +1238,10 @@ namespace Less3.Api.S3
             using (IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5))
             using (FileStream fs = new FileStream(filename, FileMode.Create, FileAccess.Write))
             {
-                if (ctx.Request.Chunked)
+                if (ctx.Request.AwsChunked)
                 {
+                    // aws-chunked (streaming signature) bodies: ReadChunk returns the decoded frames, whether or
+                    // not the request also used HTTP chunking, and fills ctx.Request.Trailers after the last one.
                     while (true)
                     {
                         Chunk chunk = await ctx.Request.ReadChunk().ConfigureAwait(false);
@@ -1121,36 +1257,35 @@ namespace Less3.Api.S3
                         if (chunk.IsFinal) break;
                     }
                 }
-                else if (ctx.Http.Request.ContentLength > 0)
+                else if (!ctx.Request.TransferChunked && ctx.Http.Request.ContentLength > 0 && BodyMayBeBuffered(ctx))
                 {
-                    if (BodyMayBeBuffered(ctx))
+                    // Signature validation hashes a signed payload, which reads the body into memory;
+                    // use that copy rather than the (already consumed) stream.
+                    byte[] bodyBytes = ctx.Request.DataAsBytes;
+                    if (bodyBytes != null && bodyBytes.Length > 0)
                     {
-                        // Signature validation hashes a signed payload, which reads the body into memory;
-                        // use that copy rather than the (already consumed) stream.
-                        byte[] bodyBytes = ctx.Request.DataAsBytes;
-                        if (bodyBytes != null && bodyBytes.Length > 0)
-                        {
-                            await fs.WriteAsync(bodyBytes, 0, bodyBytes.Length).ConfigureAwait(false);
-                            md5.AppendData(bodyBytes, 0, bodyBytes.Length);
-                            total = bodyBytes.Length;
-                        }
+                        await fs.WriteAsync(bodyBytes, 0, bodyBytes.Length).ConfigureAwait(false);
+                        md5.AppendData(bodyBytes, 0, bodyBytes.Length);
+                        total = bodyBytes.Length;
                     }
-                    else
-                    {
-                        // Stream the body to disk so objects are not limited by memory or array size.
-                        Stream body = ctx.Http.Request.Data;
-                        byte[] buffer = new byte[65536];
-                        long remaining = ctx.Http.Request.ContentLength;
+                }
+                else if (ctx.Request.TransferChunked || ctx.Http.Request.ContentLength > 0)
+                {
+                    // Stream the body to disk so objects are not limited by memory or array size. S3Server
+                    // removes HTTP chunk framing from ctx.Request.Data (it returns 0 after the terminal chunk),
+                    // enforces its size limits on it, and answers a truncated chunked body with IncompleteBody.
+                    Stream body = ctx.Request.Data;
+                    byte[] buffer = new byte[65536];
+                    long remaining = ctx.Request.TransferChunked ? Int64.MaxValue : ctx.Http.Request.ContentLength;
 
-                        while (remaining > 0)
-                        {
-                            int read = await body.ReadAsync(buffer, 0, (int)Math.Min(buffer.Length, remaining)).ConfigureAwait(false);
-                            if (read <= 0) break;
-                            await fs.WriteAsync(buffer, 0, read).ConfigureAwait(false);
-                            md5.AppendData(buffer, 0, read);
-                            total += read;
-                            remaining -= read;
-                        }
+                    while (remaining > 0 && body != null)
+                    {
+                        int read = await body.ReadAsync(buffer, 0, (int)Math.Min(buffer.Length, remaining)).ConfigureAwait(false);
+                        if (read <= 0) break;
+                        await fs.WriteAsync(buffer, 0, read).ConfigureAwait(false);
+                        md5.AppendData(buffer, 0, read);
+                        total += read;
+                        remaining -= read;
                     }
                 }
 
@@ -1192,8 +1327,7 @@ namespace Less3.Api.S3
 
         private static long ExpectedContentLength(S3Context ctx)
         {
-            string decoded = GetHeader(ctx, "x-amz-decoded-content-length");
-            if (!String.IsNullOrEmpty(decoded) && Int64.TryParse(decoded, NumberStyles.None, CultureInfo.InvariantCulture, out long decodedLength)) return decodedLength;
+            if (ctx.Request.DecodedContentLength != null) return ctx.Request.DecodedContentLength.Value;
             if (ctx.Request.Chunked) return -1;
             return ctx.Http.Request.ContentLength;
         }
@@ -1241,7 +1375,7 @@ namespace Less3.Api.S3
             obj.Id = Less3.Helpers.IdGenerator.GenerateObjectId();
             obj.TenantId = md.Bucket.TenantId;
             obj.AuthorId = RequesterId(md, ctx);
-            obj.OwnerId = RequesterId(md, ctx);
+            obj.OwnerId = NewObjectOwnerId(md, ctx, ctx.Http.Request.Headers);
             obj.BlobFilename = obj.Id;
             obj.Key = ctx.Request.Key;
             obj.CreatedUtc = ts;
@@ -1254,7 +1388,7 @@ namespace Less3.Api.S3
                 obj.Metadata = SerializeMetadata(ExtractMetadataFromHeaders(ctx.Http.Request.Headers));
             }
 
-            List<ObjectAcl> acls = AclsFromHeaders(md, ctx, obj.Id, header);
+            List<ObjectAcl> acls = AclsFromHeaders(md, ctx.Http.Request.Headers, obj.Id, header);
             List<ObjectTag> tags = taggingDirective == "REPLACE" ? (TagsFromHeader(ctx, header) ?? new List<ObjectTag>()) : null;
 
             // Stage the source content in a temporary file under the source's read lock, then release
@@ -1436,14 +1570,14 @@ namespace Less3.Api.S3
             }
         }
 
-        private List<ObjectAcl> AclsFromHeaders(RequestMetadata md, S3Context ctx, string objectId, string header)
+        private List<ObjectAcl> AclsFromHeaders(RequestMetadata md, NameValueCollection headers, string objectId, string header)
         {
             // Anonymous writers cannot grant permissions.
             if (md.User == null) return new List<ObjectAcl>();
 
             return AclConverter.PolicyToObjectAcls(
                 null,
-                ctx.Http.Request.Headers,
+                headers,
                 md.User,
                 md.Bucket.Id,
                 objectId,
@@ -1455,7 +1589,11 @@ namespace Less3.Api.S3
 
         private List<ObjectTag> TagsFromHeader(S3Context ctx, string header)
         {
-            string tagging = GetHeader(ctx, "x-amz-tagging");
+            return TagsFromQueryString(GetHeader(ctx, "x-amz-tagging"), header);
+        }
+
+        private List<ObjectTag> TagsFromQueryString(string tagging, string header)
+        {
             if (tagging == null) return null;
 
             List<ObjectTag> tags = new List<ObjectTag>();
@@ -1483,6 +1621,101 @@ namespace Less3.Api.S3
             }
 
             return tags;
+        }
+
+        private static string PostAccessKey(NameValueCollection fields)
+        {
+            if (fields == null) return null;
+            string credential = fields["x-amz-credential"];
+            if (!String.IsNullOrEmpty(credential)) return credential.Split('/')[0];
+            return fields["AWSAccessKeyId"];
+        }
+
+        /// <summary>
+        /// The owner of a new object. Objects are owned by their writer, except in a bucket whose ownership
+        /// controls are BucketOwnerPreferred, where an object written with the bucket-owner-full-control canned
+        /// ACL is owned by the bucket owner, as in Amazon S3.
+        /// </summary>
+        private static string NewObjectOwnerId(RequestMetadata md, S3Context ctx, NameValueCollection headers)
+        {
+            string writer = RequesterId(md, ctx);
+            if (md.Bucket == null || String.IsNullOrEmpty(md.Bucket.OwnerId)) return writer;
+            if (!String.Equals(md.Bucket.ObjectOwnership, ObjectOwnershipEnum.BucketOwnerPreferred.ToString(), StringComparison.Ordinal)) return writer;
+
+            string cannedAcl = headers != null ? headers["x-amz-acl"] : null;
+            if (cannedAcl != null && String.Equals(cannedAcl.Trim(), "bucket-owner-full-control", StringComparison.OrdinalIgnoreCase)) return md.Bucket.OwnerId;
+            return writer;
+        }
+
+        /// <summary>
+        /// Part sizes of an object: those recorded by CompleteMultipartUpload, or one part of the whole object.
+        /// </summary>
+        private static List<long> PartSizesOf(Obj obj)
+        {
+            if (!String.IsNullOrEmpty(obj.PartSizes))
+            {
+                List<long> sizes = new List<long>();
+                foreach (string value in obj.PartSizes.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (!Int64.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long size)) { sizes = null; break; }
+                    sizes.Add(size);
+                }
+
+                if (sizes != null && sizes.Count > 0 && sizes.Sum() == obj.ContentLength) return sizes;
+            }
+
+            return new List<long> { obj.ContentLength };
+        }
+
+        /// <summary>
+        /// The x-amz-mp-parts-count of an object: its number of parts when it was assembled by
+        /// CompleteMultipartUpload, otherwise null (Amazon S3 sends no parts count for a single-part object).
+        /// </summary>
+        private static int? MultipartPartsCount(Obj obj)
+        {
+            if (String.IsNullOrEmpty(obj.PartSizes)) return null;
+            return PartSizesOf(obj).Count;
+        }
+
+        private ObjectByteRange SelectPart(Obj obj, int partNumber, string header)
+        {
+            List<long> sizes = PartSizesOf(obj);
+            if (partNumber < 1 || partNumber > sizes.Count)
+            {
+                _Logging.Debug(header + "part " + partNumber + " requested of an object with " + sizes.Count + " part(s)");
+                Error error = new Error(ErrorCode.InvalidPartNumber);
+                error.PartNumberRequested = partNumber;
+                error.ActualPartCount = sizes.Count;
+                throw new S3Exception(error);
+            }
+
+            long start = sizes.Take(partNumber - 1).Sum();
+            return new ObjectByteRange(start, sizes[partNumber - 1]);
+        }
+
+        private List<ObjectTag> TagsFromPostField(string xml, string header)
+        {
+            if (String.IsNullOrWhiteSpace(xml)) return null;
+
+            Tagging tagging;
+            try
+            {
+                tagging = S3ServerLibrary.SerializationHelper.DeserializeXml<Tagging>(xml);
+            }
+            catch (Exception)
+            {
+                _Logging.Warn(header + "POST upload tagging field is not a Tagging document");
+                throw new S3Exception(new Error(ErrorCode.MalformedXML));
+            }
+
+            List<Tag> list = tagging != null && tagging.Tags != null && tagging.Tags.Tags != null ? tagging.Tags.Tags : new List<Tag>();
+            if (S3TagValidator.IsInvalid(list))
+            {
+                _Logging.Warn(header + "invalid POST upload tagging field");
+                throw new S3Exception(new Error(ErrorCode.InvalidArgument));
+            }
+
+            return list.Select(t => new ObjectTag { Key = t.Key, Value = t.Value }).ToList();
         }
 
         private string GetPartFilePath(string bucketId, string uploadId, int partNumber)

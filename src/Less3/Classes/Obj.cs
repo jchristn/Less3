@@ -114,6 +114,13 @@ namespace Less3.Classes
         public string Metadata { get; set; } = null;
 
         /// <summary>
+        /// Sizes of the parts of an object assembled by CompleteMultipartUpload, in part order, as a
+        /// comma-separated list of byte counts. Null for an object stored in one request, which has one part.
+        /// GetObject and HeadObject with partNumber use it to serve one part.
+        /// </summary>
+        public string PartSizes { get; set; } = null;
+
+        /// <summary>
         /// Object expiration timestamp.
         /// </summary>
         public DateTime? ExpirationUtc = null;

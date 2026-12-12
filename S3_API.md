@@ -62,9 +62,21 @@ Common response headers include:
 
 Less3 v3.0.0 documents and tests these S3 operation families:
 
-- Service operations: list buckets.
-- Bucket operations: create, delete, exists/head, list objects, list versions, read/write versioning, read/write/delete tags, read/write ACLs, and location.
-- Object operations: put, get, head, ranged get (including suffix ranges), conditional get/head, copy, delete, delete many, read/write/delete tags, and read/write ACLs.
+- Service operations: list buckets, with paging and filtering.
+- Bucket operations: create, delete, exists/head, list objects, list versions, read/write versioning, read/write/delete tags, read/write ACLs, read/write/delete ownership controls, and location.
+- Object operations: put, browser-based POST upload, get, head, ranged get (including suffix ranges), part reads (`partNumber`), conditional get/head, copy, delete, delete many, read/write/delete tags, and read/write ACLs.
+
+Request bodies may be sent with `Content-Length`, with HTTP/1.1 `Transfer-Encoding: chunked`, or `aws-chunked`
+(streaming signatures, including `STREAMING-UNSIGNED-PAYLOAD-TRAILER` inside HTTP chunking as the AWS SDK for
+JavaScript v3 sends it); Less3 stores the decoded payload. A body that ends before its declared length or terminal
+chunk is answered `400 IncompleteBody` and nothing is stored.
+
+A subresource Less3 does not implement (for example `?cors`, `?policy`, `?lifecycle`, `?restore`) is answered
+`501 NotImplemented`, or `405 MethodNotAllowed` (with `Method` and `ResourceType`) where Amazon S3 does not accept the
+method on it, such as `GET /{bucket}?delete`. It never runs the plain bucket or object operation: `DELETE /{bucket}?cors`
+does not delete the bucket. A bucket subresource named on an object URL is the bucket operation, as in Amazon S3:
+`GET /{bucket}/{key}?versioning` returns the bucket's versioning configuration. Unknown query parameters are ignored
+(`GET /{bucket}?foo` lists objects).
 - Multipart operations: create upload, upload part, upload part copy, complete upload, abort upload, list uploads, and list upload parts.
 - Versioning operations: enable and suspend versioning, retrieve specific versions (including the `null` version), permanently delete versions, list versions, and delete markers.
 
@@ -76,6 +88,7 @@ Less3-owned identifiers use PrettyId string IDs internally. S3 protocol fields t
 
 ```text
 GET /
+GET /?max-buckets={1-10000}&continuation-token={token}&prefix={prefix}&bucket-region={region}
 ```
 
 Request body: none.
@@ -92,10 +105,18 @@ Response body:
     <Bucket>
       <Name>photos</Name>
       <CreationDate>2026-01-01T00:00:00.000Z</CreationDate>
+      <BucketRegion>us-west-1</BucketRegion>
     </Bucket>
   </Buckets>
+  <Prefix>ph</Prefix>
+  <ContinuationToken>bGVzczM6cGhvdG9z</ContinuationToken>
 </ListAllMyBucketsResult>
 ```
+
+Buckets are returned in name order. `prefix` and `bucket-region` filter them. Without `max-buckets` every matching
+bucket is returned; with it, at most that many, and `ContinuationToken` is present when more remain: send it as
+`continuation-token` to read the next page. `Prefix` echoes the request. A `max-buckets` outside 1 to 10000 or not an
+integer, or a continuation token Less3 did not issue, returns `400 InvalidArgument`.
 
 `Owner.ID` is the resolved tenant ID. The bucket list contains buckets visible to the authenticated credential within that tenant/account scope, matching AWS S3 account-scoped `ListBuckets` behavior.
 
@@ -370,6 +391,53 @@ new writes (and deletes) while suspended replace the key's single `null` version
 
 Response body: empty. Success status is `200`.
 
+### Get Bucket Ownership Controls
+
+```text
+GET /{bucket}?ownershipControls
+```
+
+Request body: none. Requires `READ_ACP` on the bucket.
+
+Response body:
+
+```xml
+<OwnershipControls>
+  <Rule>
+    <ObjectOwnership>BucketOwnerPreferred</ObjectOwnership>
+  </Rule>
+</OwnershipControls>
+```
+
+A bucket without ownership controls returns `404 OwnershipControlsNotFoundError`; its objects are owned by their writer.
+
+### Put Bucket Ownership Controls
+
+```text
+PUT /{bucket}?ownershipControls
+```
+
+Request body: the `OwnershipControls` document above, with one rule. Requires `WRITE_ACP` on the bucket.
+
+| `ObjectOwnership` | Effect |
+| --- | --- |
+| `ObjectWriter` | The writer owns each object (the behavior of a bucket without ownership controls). |
+| `BucketOwnerPreferred` | An object written with the `bucket-owner-full-control` canned ACL (PutObject, CopyObject, CreateMultipartUpload, or a POST upload's `acl` field) is owned by the bucket owner; other objects are owned by their writer. |
+| `BucketOwnerEnforced` | Not supported: `501 NotImplemented`. It disables ACLs, and Less3 authorizes requests with ACLs. |
+
+An unknown value returns `400 MalformedXML`. CreateBucket accepts the same values in the `x-amz-object-ownership`
+header (an unknown value returns `400 InvalidArgument` and creates nothing).
+
+Response body: empty. Success status is `200`.
+
+### Delete Bucket Ownership Controls
+
+```text
+DELETE /{bucket}?ownershipControls
+```
+
+Removes the ownership controls. Success status is `204`. Requires `WRITE_ACP` on the bucket.
+
 ### List Versions
 
 ```text
@@ -499,7 +567,7 @@ x-amz-meta-color: blue
 ```
 
 `HEAD` honors `Range` as `GET` does: `206` with `Content-Range` and the length of the range, or `416` when the range
-cannot be satisfied.
+cannot be satisfied. `HEAD` with `partNumber` describes that part, as `GET` does.
 
 ### Get Object
 
@@ -533,6 +601,13 @@ whole object. A range whose first byte is at or past the end of the object retur
 returns `200` with an empty body, as in Amazon S3. A `Range` header Less3 cannot use (another unit, several ranges, or
 unparseable bounds) is ignored and the whole object is returned.
 
+Part reads: `GET /{bucket}/{key}?partNumber={n}` returns part `n` as `206` with `Content-Range` (its bytes within the
+object) and the whole object's `ETag`. For an object assembled by CompleteMultipartUpload the parts are the uploaded
+parts and the response carries `x-amz-mp-parts-count`; an object stored in one request has one part (no parts count).
+A part number past the last part returns `416 InvalidPartNumber` with `PartNumberRequested` and `ActualPartCount`.
+`partNumber=1` of an empty object returns `200`. `partNumber` together with `Range` returns `400 InvalidRequest`.
+Objects completed before v4.1.5 have no recorded part sizes and are served as one part.
+
 Conditional requests: `If-Match` and `If-Unmodified-Since` return `412 PreconditionFailed` when they fail;
 `If-None-Match` and `If-Modified-Since` return `304 Not Modified`. The same applies to `HEAD`.
 
@@ -544,6 +619,35 @@ Versions: when the latest version is a delete marker, `GET`/`HEAD` return `404 N
 `x-amz-delete-marker: true`; naming a delete marker's version ID returns `405 MethodNotAllowed`. A version ID that
 does not exist returns `404 NoSuchVersion`, and a malformed one `400 InvalidArgument`. `versionId=null` selects the
 version written while versioning was not enabled.
+
+### Post Object (browser-based upload)
+
+```text
+POST /{bucket}
+Content-Type: multipart/form-data; boundary=...
+```
+
+The HTML form upload of Amazon S3 (`PostObject`), as produced by boto3 `generate_presigned_post` and the AWS SDK for
+JavaScript `createPresignedPost`. The request carries no `Authorization` header: the form's `policy` is signed with
+Signature Version 4 (`x-amz-algorithm`, `x-amz-credential`, `x-amz-date`, `x-amz-signature`). The `file` field must
+be last; fields after it are ignored.
+
+| Field | Meaning |
+| --- | --- |
+| `key` | Object key; `${filename}` is replaced by the file's name |
+| `Content-Type`, `Cache-Control`, `Content-Disposition`, `Content-Encoding`, `Expires` | Stored as for PutObject |
+| `x-amz-meta-*` | User metadata |
+| `acl`, `x-amz-grant-*` | Canned ACL and grants, as for PutObject |
+| `tagging` | A `Tagging` XML document |
+| `success_action_status` | `200` or `201` (`201` returns a `PostResponse` body with `Location`, `Bucket`, `Key`, `ETag`); otherwise `204` |
+| `success_action_redirect` | Answer `303` to this URL with `bucket`, `key` and `etag` added |
+
+Less3 verifies the policy signature, then that the policy has not expired, that every condition holds (including
+`content-length-range`, checked against the file), and that every form field is named by a condition, answering
+`403 AccessDenied` ("Invalid according to Policy: ...") or `400 EntityTooSmall`/`EntityTooLarge` otherwise. The signing
+user needs write access to the bucket, as for PutObject. A wrong signature returns `403 SignatureDoesNotMatch`, an
+unsigned form `403 AccessDenied`, and a `POST /{bucket}` whose body is not `multipart/form-data` `412
+PreconditionFailed`, as Amazon S3 answers. Nothing is stored when the upload is refused.
 
 ### Delete Object
 

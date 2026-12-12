@@ -30,7 +30,8 @@ namespace Test.Shared.S3Compatibility
                     CopyObjectCompatibilityCases.Suite(),
                     SecurityCompatibilityCases.Suite(),
                     BucketMultipartCompatibilityCases.Suite(),
-                    ProtocolCompatibilityCases.Suite()
+                    ProtocolCompatibilityCases.Suite(),
+                    S3ServerFeatureCompatibilityCases.Suite()
                 };
             }
         }

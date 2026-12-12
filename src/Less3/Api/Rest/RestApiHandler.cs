@@ -250,7 +250,17 @@ namespace Less3.Api.Rest
                 return;
             }
 
-            object updated = Update(ctx, resourceType, ctx.Http.Request.Url.Elements[3]);
+            object updated;
+            try
+            {
+                updated = Update(ctx, resourceType, ctx.Http.Request.Url.Elements[3]);
+            }
+            catch (ArgumentException)
+            {
+                await SendInvalidRequest(ctx).ConfigureAwait(false);
+                return;
+            }
+
             if (updated == null)
             {
                 await SendNotFound(ctx).ConfigureAwait(false);
@@ -918,6 +928,7 @@ namespace Less3.Api.Rest
         {
             Bucket bucket = Deserialize<Bucket>(ctx);
             if (bucket == null) return null;
+            if (!Bucket.IsValidObjectOwnership(bucket.ObjectOwnership)) return null;
             if (String.IsNullOrEmpty(bucket.TenantId)) bucket.TenantId = GetTenantId(ctx);
             if (String.IsNullOrEmpty(bucket.DiskDirectory))
             {
@@ -1119,6 +1130,8 @@ namespace Less3.Api.Rest
 
             Bucket bucket = Deserialize<Bucket>(ctx);
             if (bucket == null) return null;
+            if (!Bucket.IsValidObjectOwnership(bucket.ObjectOwnership))
+                throw new ArgumentException("ObjectOwnership must be null, ObjectWriter, or BucketOwnerPreferred.");
             bucket.Id = existing.Id;
             bucket.TenantId = String.IsNullOrEmpty(bucket.TenantId) ? tenantId : bucket.TenantId;
             if (String.IsNullOrEmpty(bucket.OwnerId)) bucket.OwnerId = existing.OwnerId;

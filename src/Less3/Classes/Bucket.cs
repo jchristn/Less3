@@ -61,6 +61,25 @@ namespace Less3.Classes
         public bool VersioningSuspended { get; set; } = false;
 
         /// <summary>
+        /// The bucket's S3 object ownership setting (PutBucketOwnershipControls): ObjectWriter or
+        /// BucketOwnerPreferred. Null when the bucket has no ownership controls, in which case objects are
+        /// owned by the writer, as with ObjectWriter.
+        /// </summary>
+        public string ObjectOwnership { get; set; } = null;
+
+        /// <summary>
+        /// Indicates whether a value may be stored in ObjectOwnership: null, ObjectWriter, or BucketOwnerPreferred.
+        /// </summary>
+        /// <param name="value">Value.</param>
+        /// <returns>True if valid.</returns>
+        public static bool IsValidObjectOwnership(string value)
+        {
+            return value == null
+                || String.Equals(value, "ObjectWriter", StringComparison.Ordinal)
+                || String.Equals(value, "BucketOwnerPreferred", StringComparison.Ordinal);
+        }
+
+        /// <summary>
         /// Enable or disable public write.
         /// </summary>
         public bool EnablePublicWrite { get; set; } = false;

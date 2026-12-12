@@ -141,6 +141,7 @@ namespace Less3.Database.Sqlite.Queries
                     enablepublicwrite INT NOT NULL DEFAULT 0,
                     enablepublicread INT NOT NULL DEFAULT 0,
                     versioningsuspended INT NOT NULL DEFAULT 0,
+                    objectownership VARCHAR(32),
                     createdutc VARCHAR(64) NOT NULL
                 );
 
@@ -169,7 +170,8 @@ namespace Less3.Database.Sqlite.Queries
                     lastaccessutc VARCHAR(64) NOT NULL,
                     metadata TEXT,
                     expirationutc VARCHAR(64),
-                    nullversion INT NOT NULL DEFAULT 0
+                    nullversion INT NOT NULL DEFAULT 0,
+                    partsizes TEXT
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_objects_id ON objects (id);

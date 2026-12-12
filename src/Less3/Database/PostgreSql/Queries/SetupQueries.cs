@@ -141,6 +141,7 @@ namespace Less3.Database.PostgreSql.Queries
                     enablepublicwrite BOOLEAN NOT NULL DEFAULT FALSE,
                     enablepublicread BOOLEAN NOT NULL DEFAULT FALSE,
                     versioningsuspended BOOLEAN NOT NULL DEFAULT FALSE,
+                    objectownership VARCHAR(32),
                     createdutc TIMESTAMPTZ NOT NULL
                 );
 
@@ -169,7 +170,8 @@ namespace Less3.Database.PostgreSql.Queries
                     lastaccessutc TIMESTAMPTZ NOT NULL,
                     metadata TEXT,
                     expirationutc TIMESTAMPTZ,
-                    nullversion BOOLEAN NOT NULL DEFAULT FALSE
+                    nullversion BOOLEAN NOT NULL DEFAULT FALSE,
+                    partsizes TEXT
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_objects_id ON objects (id);

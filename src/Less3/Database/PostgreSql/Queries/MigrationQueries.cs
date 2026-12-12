@@ -44,6 +44,11 @@ namespace Less3.Database.PostgreSql.Queries
             migrations.Add("UPDATE buckets SET versioningsuspended = TRUE WHERE enableversioning = FALSE AND versioningsuspended = FALSE AND EXISTS (SELECT 1 FROM objects o WHERE o.bucket_id = buckets.id AND o.version > 1 AND o.nullversion = FALSE);");
             migrations.Add("UPDATE objects SET nullversion = TRUE WHERE nullversion = FALSE AND bucket_id IN (SELECT b.id FROM buckets b WHERE b.enableversioning = FALSE AND b.versioningsuspended = FALSE);");
 
+            // v4.1.5: the part sizes of a multipart object (GetObject/HeadObject with partNumber), and the
+            // bucket's S3 object ownership setting (GetBucketOwnershipControls). Both are null when not set.
+            migrations.Add("ALTER TABLE objects ADD COLUMN IF NOT EXISTS partsizes TEXT;");
+            migrations.Add("ALTER TABLE buckets ADD COLUMN IF NOT EXISTS objectownership VARCHAR(32);");
+
             return migrations;
         }
     }

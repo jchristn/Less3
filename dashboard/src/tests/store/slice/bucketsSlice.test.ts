@@ -170,4 +170,101 @@ describe("bucketsSlice endpoints", () => {
     await expect(promise.unwrap()).rejects.toBeDefined();
     promise.unsubscribe?.();
   });
+  const credentialOk = () => ({
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    headers: new Headers({ "content-type": "application/json" }),
+    text: async () => JSON.stringify([{ Id: "crd_test", AccessKey: "default", SecretKey: "default" }]),
+  });
+
+  it("getBucketOwnershipControls parses the rule", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(credentialOk())
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        text: async () =>
+          `<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ObjectOwnership>BucketOwnerPreferred</ObjectOwnership></Rule></OwnershipControls>`,
+      }) as any;
+
+    const store = makeStore();
+    const promise = store.dispatch(bucketsSliceApi.endpoints.getBucketOwnershipControls.initiate({ bucketName: "g" }));
+    await expect(promise.unwrap()).resolves.toEqual({ objectOwnership: "BucketOwnerPreferred" });
+    expect(global.fetch).toHaveBeenNthCalledWith(2, "http://127.0.0.1:8000/g?ownershipControls", expect.objectContaining({ method: "GET" }));
+    promise.unsubscribe?.();
+  });
+
+  it("getBucketOwnershipControls treats OwnershipControlsNotFoundError as not set", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(credentialOk())
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: "Not Found",
+        text: async () => "<Error><Code>OwnershipControlsNotFoundError</Code><Message>The bucket ownership controls were not found</Message></Error>",
+      }) as any;
+
+    const store = makeStore();
+    const promise = store.dispatch(bucketsSliceApi.endpoints.getBucketOwnershipControls.initiate({ bucketName: "g" }));
+    await expect(promise.unwrap()).resolves.toEqual({ objectOwnership: null });
+    promise.unsubscribe?.();
+  });
+
+  it("getBucketOwnershipControls surfaces other errors", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(credentialOk())
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        statusText: "Not Found",
+        text: async () => "<Error><Code>NoSuchBucket</Code><Message>Missing</Message></Error>",
+      }) as any;
+
+    const store = makeStore();
+    const promise = store.dispatch(bucketsSliceApi.endpoints.getBucketOwnershipControls.initiate({ bucketName: "g" }));
+    await expect(promise.unwrap()).rejects.toBeDefined();
+    promise.unsubscribe?.();
+  });
+
+  it("writeBucketOwnershipControls sends the rule as XML", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(credentialOk())
+      .mockResolvedValueOnce({ ok: true, status: 200, statusText: "OK", text: async () => "" }) as any;
+
+    const store = makeStore();
+    const promise = store.dispatch(
+      bucketsSliceApi.endpoints.writeBucketOwnershipControls.initiate({ bucketName: "g", objectOwnership: "ObjectWriter" })
+    );
+    await expect(promise.unwrap()).resolves.toEqual({ success: true });
+    expect(global.fetch).toHaveBeenNthCalledWith(
+      2,
+      "http://127.0.0.1:8000/g?ownershipControls",
+      expect.objectContaining({
+        method: "PUT",
+        body: expect.stringContaining("<ObjectOwnership>ObjectWriter</ObjectOwnership>"),
+      })
+    );
+  });
+
+  it("deleteBucketOwnershipControls errors are surfaced", async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(credentialOk())
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        statusText: "Forbidden",
+        text: async () => "<Error><Code>AccessDenied</Code><Message>Access denied.</Message></Error>",
+      }) as any;
+
+    const store = makeStore();
+    const promise = store.dispatch(bucketsSliceApi.endpoints.deleteBucketOwnershipControls.initiate({ bucketName: "g" }));
+    await expect(promise.unwrap()).rejects.toBeDefined();
+  });
 });

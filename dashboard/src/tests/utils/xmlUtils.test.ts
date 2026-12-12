@@ -147,3 +147,26 @@ describe("xmlUtils", () => {
     });
   });
 });
+
+describe("ownership controls XML", () => {
+  it("parses the ObjectOwnership of the rule", () => {
+    const { parseOwnershipControls } = require("#/utils/xmlUtils");
+    expect(
+      parseOwnershipControls(
+        `<OwnershipControls xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ObjectOwnership>ObjectWriter</ObjectOwnership></Rule></OwnershipControls>`
+      )
+    ).toBe("ObjectWriter");
+  });
+
+  it("rejects a document that is not OwnershipControls", () => {
+    const { parseOwnershipControls } = require("#/utils/xmlUtils");
+    expect(() => parseOwnershipControls("<Tagging></Tagging>")).toThrow("OwnershipControls not found");
+  });
+
+  it("generates an escaped OwnershipControls document", () => {
+    const { generateOwnershipControlsXml } = require("#/utils/xmlUtils");
+    expect(generateOwnershipControlsXml("BucketOwnerPreferred")).toContain(
+      "<Rule>\n    <ObjectOwnership>BucketOwnerPreferred</ObjectOwnership>\n  </Rule>"
+    );
+  });
+});

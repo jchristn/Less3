@@ -3064,6 +3064,26 @@
         "description": "GET {{baseUrl}}/\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nListBuckets is scoped to the tenant/account resolved from the authenticated access key. It does not list other tenants buckets."
        },
        "response": []
+      },
+      {
+       "name": "List Buckets (Paged)",
+       "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/?max-buckets=2&prefix={{bucketPrefix}}",
+        "description": "GET {{baseUrl}}/?max-buckets=2&prefix={{bucketPrefix}}\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nLists the tenant's buckets in name order, at most max-buckets (1 to 10000) per page, filtered by prefix (and optionally bucket-region). When more buckets remain the response carries a ContinuationToken; send it back as continuation-token to read the next page. Each bucket carries its BucketRegion."
+       },
+       "response": []
+      },
+      {
+       "name": "List Buckets (Next Page)",
+       "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/?max-buckets=2&prefix={{bucketPrefix}}&continuation-token={{bucketContinuationToken}}",
+        "description": "GET {{baseUrl}}/?max-buckets=2&prefix={{bucketPrefix}}&continuation-token={{bucketContinuationToken}}\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nReads the next page of List Buckets (Paged). Set {{bucketContinuationToken}} to the ContinuationToken of the previous page."
+       },
+       "response": []
       }
      ],
      "description": "S3 service-level requests. ListBuckets returns tenant/account-owned buckets for the authenticated access key."
@@ -3278,6 +3298,55 @@
      "description": "S3 bucket versioning and object-version listing requests."
     },
     {
+     "name": "Bucket Ownership Controls",
+     "item": [
+      {
+       "name": "Get Bucket Ownership Controls",
+       "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/{{bucketName}}?ownershipControls",
+        "description": "GET {{baseUrl}}/{{bucketName}}?ownershipControls\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nReturns the bucket's object ownership (ObjectWriter or BucketOwnerPreferred). A bucket without ownership controls returns 404 OwnershipControlsNotFoundError; its objects are owned by their writer."
+       },
+       "response": []
+      },
+      {
+       "name": "Put Bucket Ownership Controls",
+       "request": {
+        "method": "PUT",
+        "header": [
+         {
+          "key": "Content-Type",
+          "value": "application/xml"
+         }
+        ],
+        "url": "{{baseUrl}}/{{bucketName}}?ownershipControls",
+        "description": "PUT {{baseUrl}}/{{bucketName}}?ownershipControls\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSets the bucket's object ownership. ObjectWriter: the writer owns each object. BucketOwnerPreferred: an object written with the bucket-owner-full-control canned ACL is owned by the bucket owner. BucketOwnerEnforced returns 501 NotImplemented, because Less3 authorizes requests with ACLs. Requires WRITE_ACP on the bucket.",
+        "body": {
+         "mode": "raw",
+         "raw": "<OwnershipControls xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">\n  <Rule>\n    <ObjectOwnership>BucketOwnerPreferred</ObjectOwnership>\n  </Rule>\n</OwnershipControls>",
+         "options": {
+          "raw": {
+           "language": "xml"
+          }
+         }
+        }
+       },
+       "response": []
+      },
+      {
+       "name": "Delete Bucket Ownership Controls",
+       "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/{{bucketName}}?ownershipControls",
+        "description": "DELETE {{baseUrl}}/{{bucketName}}?ownershipControls\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nRemoves the bucket's ownership controls (204). Objects are then owned by their writer."
+       },
+       "response": []
+      }
+     ]
+    },
+    {
      "name": "Objects",
      "item": [
       {
@@ -3374,6 +3443,89 @@
         "header": [],
         "url": "{{baseUrl}}/{{bucketName}}/{{objectKey}}?versionId={{versionId}}",
         "description": "DELETE {{baseUrl}}/{{bucketName}}/{{objectKey}}?versionId={{versionId}}\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSet {{bucketName}} to the target S3 bucket name.\nSet object key variables to the source or destination S3 object keys you want to use."
+       },
+       "response": []
+      },
+      {
+       "name": "Get Object Part",
+       "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/{{bucketName}}/{{objectKey}}?partNumber={{partNumber}}",
+        "description": "GET {{baseUrl}}/{{bucketName}}/{{objectKey}}?partNumber={{partNumber}}\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nReturns one part of the object: 206 Partial Content with Content-Range, and x-amz-mp-parts-count for an object assembled by CompleteMultipartUpload. An object stored in one request has one part. A part number past the last part returns 416 InvalidPartNumber; partNumber together with a Range header returns 400 InvalidRequest."
+       },
+       "response": []
+      },
+      {
+       "name": "Head Object Part",
+       "request": {
+        "method": "HEAD",
+        "header": [],
+        "url": "{{baseUrl}}/{{bucketName}}/{{objectKey}}?partNumber={{partNumber}}",
+        "description": "HEAD {{baseUrl}}/{{bucketName}}/{{objectKey}}?partNumber={{partNumber}}\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nDescribes one part of the object (Content-Length, Content-Range, x-amz-mp-parts-count) without a body."
+       },
+       "response": []
+      },
+      {
+       "name": "Post Object (Browser Form Upload)",
+       "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+         "mode": "formdata",
+         "formdata": [
+          {
+           "key": "key",
+           "value": "uploads/${filename}",
+           "type": "text"
+          },
+          {
+           "key": "Content-Type",
+           "value": "text/plain",
+           "type": "text"
+          },
+          {
+           "key": "success_action_status",
+           "value": "201",
+           "type": "text"
+          },
+          {
+           "key": "x-amz-algorithm",
+           "value": "AWS4-HMAC-SHA256",
+           "type": "text"
+          },
+          {
+           "key": "x-amz-credential",
+           "value": "{{postCredential}}",
+           "type": "text"
+          },
+          {
+           "key": "x-amz-date",
+           "value": "{{postAmzDate}}",
+           "type": "text"
+          },
+          {
+           "key": "policy",
+           "value": "{{postPolicy}}",
+           "type": "text"
+          },
+          {
+           "key": "x-amz-signature",
+           "value": "{{postSignature}}",
+           "type": "text"
+          },
+          {
+           "key": "file",
+           "type": "file",
+           "src": []
+          }
+         ]
+        },
+        "auth": {
+         "type": "noauth"
+        },
+        "url": "{{baseUrl}}/{{bucketName}}",
+        "description": "POST {{baseUrl}}/{{bucketName}}\n\nBrowser-based POST upload (Amazon S3 PostObject). The form carries its own credentials, so this request has no Authorization header. Generate the policy and signature with a client such as boto3 generate_presigned_post or the AWS SDK for JavaScript createPresignedPost against this endpoint, then copy x-amz-credential, x-amz-date, policy, and x-amz-signature into {{postCredential}}, {{postAmzDate}}, {{postPolicy}}, and {{postSignature}}. The file must be the last field. Less3 checks the signature, the policy's expiration and conditions (including content-length-range), and that the signing user may write to the bucket. The response follows success_action_redirect (303) or success_action_status (200, 201 with a PostResponse body, otherwise 204). A POST to the bucket that is not multipart/form-data returns 412."
        },
        "response": []
       }
@@ -3866,6 +4018,48 @@
    "key": "lockKey",
    "value": "obj%3Adefault%3Adefault%3Ahello.txt",
    "type": "string"
+  },
+  {
+   "key": "bucketPrefix",
+   "value": "",
+   "type": "string",
+   "description": "Bucket name prefix for List Buckets (Paged). Empty matches every bucket."
+  },
+  {
+   "key": "bucketContinuationToken",
+   "value": "",
+   "type": "string",
+   "description": "ContinuationToken from the previous List Buckets (Paged) response."
+  },
+  {
+   "key": "partNumber",
+   "value": "1",
+   "type": "string",
+   "description": "Part number for Get Object Part and Head Object Part (1 to 10000)."
+  },
+  {
+   "key": "postCredential",
+   "value": "",
+   "type": "string",
+   "description": "x-amz-credential field of a presigned POST (access-key/date/region/s3/aws4_request)."
+  },
+  {
+   "key": "postAmzDate",
+   "value": "",
+   "type": "string",
+   "description": "x-amz-date field of a presigned POST."
+  },
+  {
+   "key": "postPolicy",
+   "value": "",
+   "type": "string",
+   "description": "Base64 policy field of a presigned POST."
+  },
+  {
+   "key": "postSignature",
+   "value": "",
+   "type": "string",
+   "description": "x-amz-signature field of a presigned POST."
   }
  ]
 }

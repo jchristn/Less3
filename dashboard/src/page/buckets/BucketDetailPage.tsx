@@ -22,6 +22,7 @@ import {
 import { RequestHistoryEntry, useGetRequestHistoryQuery } from '#/store/slice/requestHistorySlice';
 import { type BucketObject, type BucketTag } from '#/utils/xmlUtils';
 import { formatDate } from '#/utils/dateUtils';
+import { describeObjectOwnership } from './OwnershipControlsModal';
 
 const formatBoolean = (value: unknown): string => (value ? 'Enabled' : 'Disabled');
 
@@ -105,6 +106,7 @@ const BucketDetailPage: React.FC = () => {
                 { label: 'Versioning', value: formatBoolean(bucket?.EnableVersioning) },
                 { label: 'Public Read', value: formatBoolean(bucket?.EnablePublicRead) },
                 { label: 'Public Write', value: formatBoolean(bucket?.EnablePublicWrite) },
+                { label: 'Object ownership', value: describeObjectOwnership(bucket?.ObjectOwnership) },
               ].map((item) => (
                 <tr key={item.label}>
                   <td style={{ width: 150, padding: '7px 12px 7px 0', verticalAlign: 'top' }}>
@@ -178,6 +180,7 @@ const BucketDetailPage: React.FC = () => {
           <Less3Text>Storage: {String(bucket?.StorageType || 'Disk')}</Less3Text>
           <Less3Text>Public read: {formatBoolean(bucket?.EnablePublicRead)}</Less3Text>
           <Less3Text>Public write: {formatBoolean(bucket?.EnablePublicWrite)}</Less3Text>
+          <Less3Text>Object ownership: {describeObjectOwnership(bucket?.ObjectOwnership)}</Less3Text>
         </Less3Flex>
       ),
     },

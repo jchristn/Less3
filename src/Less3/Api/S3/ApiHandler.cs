@@ -100,12 +100,13 @@
             if (String.IsNullOrEmpty(hostname)) return null;
             if (String.IsNullOrEmpty(_Settings.BaseDomain)) return null;
 
-            if (hostname.Equals(_Settings.BaseDomain)) return _Settings.BaseDomain;
-
-            string testDomain = "." + _Settings.BaseDomain;
-            if (hostname.EndsWith(testDomain)) return _Settings.BaseDomain;
-
-            throw new KeyNotFoundException("A base domain could not be found for hostname '" + hostname + "'.");
+            // S3Server passes the Host header's hostname. The bare base domain is a path-style request
+            // (as s3.amazonaws.com is), a subdomain of it names the bucket, and any other host (an IP
+            // address, or another name for this server) is path-style.
+            string baseDomain = _Settings.BaseDomain.TrimStart('.');
+            if (hostname.Equals(baseDomain, StringComparison.OrdinalIgnoreCase)) return baseDomain;
+            if (hostname.EndsWith("." + baseDomain, StringComparison.OrdinalIgnoreCase)) return baseDomain;
+            return null;
         }
 
         #endregion
@@ -160,6 +161,21 @@
         internal async Task BucketWriteVersioning(S3Context ctx, VersioningConfiguration versioning)
         {  
             await _BucketHandler.WriteVersioning(ctx, versioning);
+        }
+
+        internal async Task<OwnershipControls> BucketReadOwnershipControls(S3Context ctx)
+        {
+            return await _BucketHandler.ReadOwnershipControls(ctx).ConfigureAwait(false);
+        }
+
+        internal async Task BucketWriteOwnershipControls(S3Context ctx, OwnershipControls controls)
+        {
+            await _BucketHandler.WriteOwnershipControls(ctx, controls).ConfigureAwait(false);
+        }
+
+        internal async Task BucketDeleteOwnershipControls(S3Context ctx)
+        {
+            await _BucketHandler.DeleteOwnershipControls(ctx).ConfigureAwait(false);
         }
 
         #endregion
@@ -282,6 +298,11 @@
         internal async Task<CopyObjectResult> ObjectCopy(S3Context ctx)
         {
             return await _ObjectHandler.Copy(ctx).ConfigureAwait(false);
+        }
+
+        internal async Task<PostObjectResult> ObjectPost(S3Context ctx)
+        {
+            return await _ObjectHandler.Post(ctx).ConfigureAwait(false);
         }
 
         internal async Task<CopyPartResult> UploadPartCopy(S3Context ctx)

@@ -188,8 +188,8 @@ Created by Setup wizard if not exists. Key settings:
 
 **Virtual Hosted** (BaseDomain set, e.g., `.localhost`)
 - URL format: `http://bucket.hostname:port/key`
-- Requires wildcard hostname (`*`) and admin/root privileges
-- Bucket name extracted from subdomain
+- Bucket name extracted from the `Host` header's subdomain, whatever address Less3 is bound to; the bare base domain, IP addresses, and other hosts are path-style
+- A wildcard hostname (`*`, needs admin/root privileges) is only needed to listen on every interface
 
 ## Key Development Patterns
 
@@ -246,12 +246,18 @@ Less3 follows Amazon S3 versioning semantics. `BucketClient` owns them; handlers
 
 ### S3Server 8 Contract
 
-Less3 uses S3Server 8.1.5, which frames the S3 wire details itself: ListObjects v1/v2 and ListObjectVersions shapes (including delete markers) and `encoding-type=url`, DeleteObjects `Quiet`, canned ACL writes (the callback receives a `null` policy), CopyObject and UploadPartCopy (`Object.Copy` / `Object.UploadPartCopy`, request types `ObjectCopy` / `ObjectUploadPartCopy`), suffix ranges (`S3Request.RangeSuffixLength`, routed to `Object.ReadRange`), HEAD ranges, `Content-Range` for the bytes returned, `304` (throw `ErrorCode.NotModified` after adding `ETag`/`Last-Modified`), per-operation parameter validation, and the S3 XML namespace. Callbacks return models with unencoded values.
+Less3 uses S3Server 8.2.0, which frames the S3 wire details itself: ListObjects v1/v2 and ListObjectVersions shapes (including delete markers) and `encoding-type=url`, DeleteObjects `Quiet`, canned ACL writes (the callback receives a `null` policy), CopyObject and UploadPartCopy (`Object.Copy` / `Object.UploadPartCopy`, request types `ObjectCopy` / `ObjectUploadPartCopy`), suffix ranges (`S3Request.RangeSuffixLength`, routed to `Object.ReadRange`), HEAD ranges, `Content-Range` for the bytes returned, `304` (throw `ErrorCode.NotModified` after adding `ETag`/`Last-Modified`), per-operation parameter validation, and the S3 XML namespace. Callbacks return models with unencoded values.
 
 - S3Server validates query parameters **before** `PreRequestHandler` and runs `PreRequestHandler` **before** signature validation, so nothing that acts on or discloses data may be answered from `PreRequestHandler`.
 - `ObjectCopy` and `ObjectUploadPartCopy` are authorized as `ObjectWrite` and `ObjectUploadPart` (Program.cs); the copy checks read access to the source itself.
+- Request bodies: `ctx.Request.Data` is the entity body with HTTP chunk framing removed (it returns 0 after the terminal chunk); `aws-chunked` bodies (`ctx.Request.AwsChunked`) are read frame by frame with `ReadChunk()`. `ObjectHandler.ReceiveBodyToFile` is the one place bodies are read. S3Server owns the request stream: never dispose it. A truncated chunked body surfaces as an exception and S3Server answers `400 IncompleteBody`.
+- `ObjectPost` (browser POST upload): the form's credentials are only known after S3Server validates the policy signature, which runs after `PreRequestHandler`, so `PreRequestHandler` skips it and `ObjectHandler.Post` authenticates and authorizes the request itself, as `ObjectWrite`, then evaluates `ctx.Request.PostPolicy`.
+- Ownership controls are authorized as `BucketReadAcl` / `BucketWriteAcl` (Program.cs). `Bucket.ObjectOwnership` is null, `ObjectWriter`, or `BucketOwnerPreferred`; `BucketOwnerEnforced` is refused (`501`) because it disables ACLs. New objects get their owner from `ObjectHandler.NewObjectOwnerId`.
+- `Obj.PartSizes` (comma-separated part lengths, set by CompleteMultipartUpload) drives `partNumber` reads; null means one part.
+- No `DefaultRequestHandler` is registered: S3Server answers unrouted requests itself (`501 NotImplemented`, `405 MethodNotAllowed` for `S3RequestType.Unsupported` subresources, `400` for unparseable ones). Never route an unsupported subresource to a plain bucket or object operation.
+- `Service.FindMatchingBaseDomain` receives the `Host` header's hostname; return null (path-style) for hosts outside `BaseDomain`, never throw.
 - `ReadRange` must reject unsatisfiable ranges itself, before it opens a stream: S3Server's own range check runs after the callback returns, and a stream it never sends would hold the object's read lock.
-- Every supported S3 operation is a registered callback that returns an S3Server model; `DefaultRequestHandler` only answers requests S3Server cannot route. Do not write S3 response bodies by hand. If S3Server cannot express a response exactly, fix it upstream (see `archive/S3SERVER_BUGS.md`).
+- Every supported S3 operation is a registered callback that returns an S3Server model. Do not write S3 response bodies by hand. If S3Server cannot express a response exactly, fix it upstream (see `archive/S3SERVER_BUGS.md`).
 
 ### Error Handling
 

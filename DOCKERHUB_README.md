@@ -89,13 +89,13 @@ The dashboard is a compact operator console for buckets, objects, tenants, users
 
 ## S3 Compatibility
 
-Less3 is designed for AWS SDKs, AWS CLI, MinIO Client, and direct S3-compatible HTTP calls. Supported APIs include bucket create/delete/list, object put/get/head/delete, range reads, tags, ACLs, versioning, multipart upload, and request history capture. Path-style URLs work out of the box:
+Less3 is designed for AWS SDKs, AWS CLI, MinIO Client, and direct S3-compatible HTTP calls. Supported APIs include bucket create/delete/list (with paging), object put/get/head/delete, browser POST uploads, range and part reads, tags, ACLs, ownership controls, versioning, multipart upload, and request history capture. Path-style URLs work out of the box:
 
 ```text
 http://localhost:8000/my-bucket/path/to/object.txt
 ```
 
-Virtual-hosted style can be enabled with `BaseDomain` and a wildcard listener when DNS and OS privileges are available.
+Virtual-hosted style can be enabled with `BaseDomain` when DNS resolves bucket subdomains to Less3; the bucket is taken from the `Host` header.
 
 ## More Information
 

@@ -151,6 +151,7 @@ namespace Less3.Database.PostgreSql.Implementations
                 obj.IsFolder = ControlPlaneDataMapper.BoolValue(row, "isfolder");
                 obj.DeleteMarker = ControlPlaneDataMapper.BoolValue(row, "deletemarker");
                 obj.NullVersion = ControlPlaneDataMapper.BoolValue(row, "nullversion");
+                obj.PartSizes = ControlPlaneDataMapper.StringValue(row, "partsizes");
                 obj.Md5 = row["md5"] != DBNull.Value ? row["md5"].ToString() : null;
                 obj.CreatedUtc = ControlPlaneDataMapper.UtcDateTime(row["createdutc"]);
                 obj.LastUpdateUtc = ControlPlaneDataMapper.UtcDateTime(row["lastupdateutc"]);

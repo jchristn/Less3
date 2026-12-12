@@ -55,6 +55,10 @@ Full instructions, including uninstalling and running Less3 as a Linux service, 
 
 ## Current Version
 
+v4.1.4
+
+- Fixed objects staying locked, so later overwrites and deletes failed with `500`, after a GET of a zero-byte object or an abandoned download. Security update to `System.Security.Cryptography.Pkcs`, and S3Server 8.1.5 and Watson 8.0.4. No protocol or schema changes. The Docker images remain tagged `v4.1.0`
+
 v4.1.3
 
 - Installers for the Less3 Dashboard on Windows, macOS, and Linux (x64 and ARM64), bundled with Node.js, with a `less3-dashboard` command, a menu entry that opens it in your browser, and a Linux systemd service. The server is unchanged from v4.1.2

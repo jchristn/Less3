@@ -46,6 +46,8 @@
 		<PackageReference Include="MySql.Data" Version="26.7.0" />
 		<PackageReference Include="Npgsql" Version="10.0.3" />
 		<PackageReference Include="XmlToPox" Version="1.0.4" />
+		<!-- Raises the version Microsoft.Data.SqlClient brings in, which has known vulnerabilities; remove once SqlClient requires 9.0.21 or later. -->
+		<PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.23" />
 	</ItemGroup>
 
 	<ItemGroup>

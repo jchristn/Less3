@@ -7,6 +7,7 @@ that section as the release notes.
 
 - Fixed objects staying locked after a GET of a zero-byte object, or a download the client abandoned partway through. Later overwrites and deletes of that key waited for the lock timeout and failed with `500 InternalError`. The cause was in S3Server and Watson, which did not dispose the response stream in those cases.
 - Dependency updates: S3Server 8.1.0 to 8.1.4 and Watson 7.2.2 to 8.0.2, which contain the fix. The `v4.1.0` and `latest` server images are rebuilt with them.
+- Security: `System.Security.Cryptography.Pkcs`, brought in by Microsoft.Data.SqlClient, is raised from 9.0.18 to 9.0.23 for [GHSA-846f-f764-76mx](https://github.com/advisories/GHSA-846f-f764-76mx) and [GHSA-2fmv-rv2c-59x7](https://github.com/advisories/GHSA-2fmv-rv2c-59x7).
 
 ## [4.1.3] - 2026-11-20
 

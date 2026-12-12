@@ -5,6 +5,8 @@ that section as the release notes.
 
 ## [Unreleased]
 
+- Security: the dashboard's development tools use patched versions of `glob`, `minimatch`, `cross-spawn`, and `zod`. The dashboard itself does not use these packages, so installers and images are not affected.
+
 ## [4.1.4] - 2026-12-11
 
 A fix for objects left locked after some downloads, and a security update. No protocol or schema changes. The Docker images keep the `v4.1.0` tag.

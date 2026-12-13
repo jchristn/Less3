@@ -69,7 +69,11 @@ Less3 v3.0.0 documents and tests these S3 operation families:
 Request bodies may be sent with `Content-Length`, with HTTP/1.1 `Transfer-Encoding: chunked`, or `aws-chunked`
 (streaming signatures, including `STREAMING-UNSIGNED-PAYLOAD-TRAILER` inside HTTP chunking as the AWS SDK for
 JavaScript v3 sends it); Less3 stores the decoded payload. A body that ends before its declared length or terminal
-chunk is answered `400 IncompleteBody` and nothing is stored.
+chunk is answered `400 IncompleteBody` and nothing is stored. With signature validation on, a body signed with its
+SHA-256 in `x-amz-content-sha256` is verified as it is streamed to disk: a body that does not match is answered
+`400 XAmzContentSHA256Mismatch` (with `ClientComputedContentSHA256` and `S3ComputedContentSHA256`) and nothing is
+stored, and an `x-amz-content-sha256` that is neither a SHA-256 nor one of Amazon S3's literals (`UNSIGNED-PAYLOAD`,
+`STREAMING-*`) is `400 InvalidArgument`.
 
 A subresource Less3 does not implement (for example `?cors`, `?policy`, `?lifecycle`, `?restore`) is answered
 `501 NotImplemented`, or `405 MethodNotAllowed` (with `Method` and `ResourceType`) where Amazon S3 does not accept the

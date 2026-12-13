@@ -55,6 +55,10 @@ Full instructions, including uninstalling and running Less3 as a Linux service, 
 
 ## Current Version
 
+v4.1.9
+
+- S3Server 8.5.1: signed uploads are verified while they stream to disk (over 2 GiB works; a mismatch is `400 XAmzContentSHA256Mismatch` and stores nothing); S3Server errors, including each `500` with its exception, go to the logging module; early refusals no longer reset the connection; Amazon S3's exact error messages. The Docker images remain tagged `v4.1.0`
+
 v4.1.8
 
 - S3Server 8.4.0: ACL grantees carry `xsi:type` as in Amazon S3; PutBucketVersioning without `Status` is `400 IllegalVersioningConfigurationException`; `EntityTooLarge` carries `ProposedSize` and `MaxSizeAllowed`; POST upload errors use Amazon S3's messages. The Docker images remain tagged `v4.1.0`

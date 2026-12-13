@@ -1264,8 +1264,10 @@ namespace Less3.Api.S3
                 }
                 else if (!ctx.Request.TransferChunked && ctx.Http.Request.ContentLength > 0 && BodyMayBeBuffered(ctx))
                 {
-                    // Signature validation hashes a signed payload, which reads the body into memory;
-                    // use that copy rather than the (already consumed) stream.
+                    // A header-signed SigV4 request without x-amz-content-sha256 is signed over the body's hash, so
+                    // S3Server read that body into memory to validate it; use that copy rather than the (already
+                    // consumed) stream.  Every other body is streamed below; S3Server verifies a signed
+                    // x-amz-content-sha256 as the body is read (XAmzContentSHA256Mismatch on the final read).
                     byte[] bodyBytes = ctx.Request.DataAsBytes;
                     if (bodyBytes != null && bodyBytes.Length > 0)
                     {
@@ -1340,9 +1342,9 @@ namespace Less3.Api.S3
         private bool BodyMayBeBuffered(S3Context ctx)
         {
             if (!_Settings.ValidateSignatures) return false;
-            string contentSha256 = GetHeader(ctx, "x-amz-content-sha256");
-            if (String.Equals(contentSha256, "UNSIGNED-PAYLOAD", StringComparison.Ordinal)) return false;
-            return true;
+            if (ctx.Request.SignatureVersion != S3SignatureVersion.Version4) return false;
+            if (!String.IsNullOrEmpty(GetHeader(ctx, "x-amz-content-sha256"))) return false;
+            return !String.IsNullOrEmpty(GetHeader(ctx, "authorization"));
         }
 
         /// <summary>

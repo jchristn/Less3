@@ -5,6 +5,17 @@ that section as the release notes.
 
 ## [Unreleased]
 
+## [4.1.9] - 2026-12-13
+
+S3Server 8.5.1, and the Amazon S3 behavior it brings. No schema changes. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.
+
+- Signed PutObject and UploadPart bodies (an `x-amz-content-sha256` body hash) are streamed to disk and verified as they arrive, instead of being read into memory first, so signed uploads over 2 GiB work (before, they were answered `500`). A body that does not match its hash is `400 XAmzContentSHA256Mismatch` with `ClientComputedContentSHA256` and `S3ComputedContentSHA256`, as in Amazon S3, and nothing is stored; before, it was `403 SignatureDoesNotMatch`. An `x-amz-content-sha256` that is neither a hash nor one of Amazon S3's literals is `400 InvalidArgument`. Only a header-signed request without `x-amz-content-sha256` is still read into memory.
+- S3Server's diagnostics go through the logging module (console, syslog and disk as configured) instead of the console only. Each `500 InternalError`, logged with the exception that caused it, is an error; other answered errors are warnings; request detail is debug. All messages stay redacted.
+- Early refusals (an upload over the size limit, a bad signature, a POST over its policy, an access denial before the body is read) no longer reset the connection: S3Server reads and discards up to 64 MiB or 5 seconds of the unread body first, so clients receive the error.
+- Error messages match Amazon S3 word for word (for example `MalformedXML` and `NoSuchBucket` without a trailing period, `AccessDenied` "Access Denied"). An empty XML body (tagging, DeleteObjects, versioning, CompleteMultipartUpload, and others) is `400` instead of `500`.
+- Dependency update: S3Server 8.4.0 to 8.5.1.
+- Tests: a signed 1 MiB PutObject is stored and read back; one whose last byte differs from the signed hash is `XAmzContentSHA256Mismatch` and leaves no object; an invalid `x-amz-content-sha256` is `InvalidArgument`.
+
 ## [4.1.8] - 2026-12-12
 
 S3Server 8.4.0, and the Amazon S3 behavior it brings. No schema changes. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.

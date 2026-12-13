@@ -308,7 +308,7 @@ namespace Less3
             _S3Settings.Logging.HttpRequests = _Settings.Logging.LogHttpRequests;
             _S3Settings.Logging.S3Requests = _Settings.Logging.LogS3Requests;
             _S3Settings.Logging.SignatureV4Validation = _Settings.Logging.LogSignatureValidation;
-            _S3Settings.Logger = message => Console.WriteLine(LogSanitizer.Redact(message));
+            _S3Settings.Logger = LogS3Server;
             _S3Settings.EnableSignatures = _Settings.ValidateSignatures;
             _S3Settings.Webserver = _Settings.Webserver;
 
@@ -403,6 +403,38 @@ namespace Less3
             Console.WriteLine("| Seeding default container data");
             _Logging.Info(_Header + "detected empty configuration database in container, seeding default Docker data");
             DefaultDataSeeder.Seed(_Settings, _Logging, _Database, _Config, _LockManager);
+        }
+
+        /// <summary>
+        /// S3Server's diagnostics, redacted, through the logging module (console, syslog, and disk as configured).
+        /// Each 500 InternalError S3Server answers, logged with its exception, and failures to send a response are
+        /// logged as errors; other answered errors as warnings; request detail as debug.
+        /// </summary>
+        private static void LogS3Server(string message)
+        {
+            if (String.IsNullOrEmpty(message)) return;
+            string redacted = LogSanitizer.Redact(message);
+            if (_Logging == null)
+            {
+                Console.WriteLine(redacted);
+                return;
+            }
+
+            if (redacted.Contains("unhandled exception", StringComparison.Ordinal)
+                || redacted.Contains(" 500 InternalError", StringComparison.Ordinal)
+                || redacted.Contains("unable to send", StringComparison.Ordinal)
+                || redacted.Contains("webserver exception", StringComparison.Ordinal))
+            {
+                _Logging.Error(redacted);
+            }
+            else if (redacted.Contains("answering ", StringComparison.Ordinal))
+            {
+                _Logging.Warn(redacted);
+            }
+            else
+            {
+                _Logging.Debug(redacted);
+            }
         }
 
         private static string ResolveNodeId(SettingsBase settings)

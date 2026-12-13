@@ -6592,6 +6592,13 @@
             Less3 is an S3-compatible object storage server.
             </summary>
         </member>
+        <member name="M:Less3.Program.LogS3Server(System.String)">
+            <summary>
+            S3Server's diagnostics, redacted, through the logging module (console, syslog, and disk as configured).
+            Each 500 InternalError S3Server answers, logged with its exception, and failures to send a response are
+            logged as errors; other answered errors as warnings; request detail as debug.
+            </summary>
+        </member>
         <member name="T:Less3.Requests.AuthSessionCredentialLoginRequest">
             <summary>
             Credential-based session login request.

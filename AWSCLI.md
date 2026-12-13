@@ -130,6 +130,16 @@ $ aws --endpoint-url http://localhost:8000 s3 cp s3://default/hello.json ./hello
 download: s3://default/hello.json to .\hello.json
 ```
 
+## Share an Object with a Presigned URL
+
+`aws s3 presign` signs a GET URL (Signature Version 4, query-string authentication) that anyone holding it can use until it expires (`--expires-in`, in seconds; at most 604800).  It is checked against the signing user's permissions, like a signed request.  Signature Version 2 presigned URLs (boto3 with `signature_version='s3'`) are rejected, because Less3 accepts only Signature Version 4.
+
+```
+$ aws --endpoint-url http://localhost:8000 s3 presign s3://default/hello.json --expires-in 300
+http://localhost:8000/default/hello.json?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=default%2F...&X-Amz-Signature=...
+$ curl -o hello.json "<url>"
+```
+
 ## Upload an Object
 
 Versioning is disabled by default on buckets.  Re-uploading the object that was just downloaded would fail.  Rename the object first.

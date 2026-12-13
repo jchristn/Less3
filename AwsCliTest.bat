@@ -138,6 +138,43 @@ if %ERRORLEVEL% NEQ 0 (
 echo [PASS] Downloaded content verified
 echo.
 
+echo [TEST] Downloading object with a presigned URL (aws s3 presign, SigV4 query authentication)...
+aws --endpoint-url %ENDPOINT% s3 presign s3://%TEST_BUCKET%/test-file.txt --expires-in 300 > "%OUT%"
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Presign failed
+    goto :error
+)
+set /p PRESIGNED_URL=<"%OUT%"
+curl.exe -s -o test-file-presigned.txt -w "%%{http_code}" "!PRESIGNED_URL!" > "%OUT%"
+set /p VAL=<"%OUT%"
+if not "!VAL!"=="200" (
+    echo [FAIL] Presigned GET returned !VAL!, expected 200
+    goto :error
+)
+fc test-file.txt test-file-presigned.txt >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Presigned download content does not match
+    goto :error
+)
+echo [PASS] Presigned GET returned the object
+echo.
+
+echo [TEST] A presigned URL with a changed signature is rejected...
+set "BAD_URL=!PRESIGNED_URL:~0,-1!x"
+curl.exe -s -o "%ERR%" -w "%%{http_code}" "!BAD_URL!" > "%OUT%"
+set /p VAL=<"%OUT%"
+if not "!VAL!"=="403" (
+    echo [FAIL] Tampered presigned GET returned !VAL!, expected 403
+    goto :error
+)
+findstr /C:"SignatureDoesNotMatch" "%ERR%" >nul
+if %ERRORLEVEL% NEQ 0 (
+    echo [FAIL] Tampered presigned GET did not return SignatureDoesNotMatch
+    goto :error
+)
+echo [PASS] Tampered presigned GET rejected with SignatureDoesNotMatch
+echo.
+
 echo [TEST] Listing objects...
 aws --endpoint-url %ENDPOINT% s3 ls s3://%TEST_BUCKET%/
 if %ERRORLEVEL% NEQ 0 (
@@ -1162,7 +1199,7 @@ del /q "%TEMP%\less3-awscli-versions.tmp" 2>nul
 exit /b 0
 
 :cleanup_files
-del /q test-file.txt test-file-downloaded.txt test-range.txt multipart-auto.dat part1.dat part2.dat 2>nul
+del /q test-file.txt test-file-downloaded.txt test-file-presigned.txt test-range.txt multipart-auto.dat part1.dat part2.dat 2>nul
 del /q test-version.txt complete-multipart.json exists.txt v.txt k.txt ten.txt out.txt 2>nul
 del /q copy-large.dat copy-large-downloaded.dat empty.txt part2-read.dat part3-read.dat "%OUT%" "%ERR%" 2>nul
 exit /b 0

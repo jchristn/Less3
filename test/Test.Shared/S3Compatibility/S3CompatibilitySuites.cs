@@ -29,6 +29,7 @@ namespace Test.Shared.S3Compatibility
                     ObjectCompatibilityCases.Suite(),
                     CopyObjectCompatibilityCases.Suite(),
                     SecurityCompatibilityCases.Suite(),
+                    PresignedUrlCompatibilityCases.Suite(),
                     BucketMultipartCompatibilityCases.Suite(),
                     ProtocolCompatibilityCases.Suite(),
                     S3ServerFeatureCompatibilityCases.Suite()

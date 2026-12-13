@@ -5,6 +5,15 @@ that section as the release notes.
 
 ## [Unreleased]
 
+## [4.1.6] - 2026-12-12
+
+A fix for presigned URLs. No schema changes. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.
+
+- Fixed presigned URLs (`aws s3 presign`, boto3 `generate_presigned_url`, the AWS SDKs' presigners), which were all refused with `403 AccessDenied`. The cause was in S3Server, which read the access key only from an `Authorization` header, so for a Signature Version 4 presigned URL (`X-Amz-Credential` in the query) Less3 was asked for the secret of an empty access key. S3Server 8.2.1 reads the credential from the query and verifies the signature, so presigned GET and PUT work and are authorized as the signing user. An expired presigned URL is answered `403 AccessDenied`, and a malformed one (or one with `X-Amz-Expires` over seven days) `400 AuthorizationQueryParametersError`, as in Amazon S3.
+- Signature Version 2 presigned URLs (boto3 with `signature_version='s3'`) are still rejected with `403 SignatureDoesNotMatch`: Less3 accepts only Signature Version 4.
+- Dependency update: S3Server 8.2.0 to 8.2.1.
+- Tests: the new `S3CompatPresigned` suite covers presigned GET (including a key with spaces, `+`, and non-ASCII characters) and PUT, a changed signature, the wrong secret, an expired URL, a user without a grant, and a SigV2 presigned URL. `AwsCliTest.bat` downloads an object with `aws s3 presign` and `curl`, and checks that a changed signature is rejected. `AWSCLI.md` shows how to presign.
+
 ## [4.1.5] - 2026-12-12
 
 S3Server 8.2.0, and the S3 features it adds. The database schema gains two columns, added automatically on startup. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.

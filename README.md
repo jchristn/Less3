@@ -55,6 +55,10 @@ Full instructions, including uninstalling and running Less3 as a Linux service, 
 
 ## Current Version
 
+v4.1.6
+
+- S3Server 8.2.1: presigned URLs (`aws s3 presign`, boto3 `generate_presigned_url`, the AWS SDKs) work; before, every one was refused with `403 AccessDenied`. The Docker images remain tagged `v4.1.0`
+
 v4.1.5
 
 - S3Server 8.2.0: request bodies sent with `Transfer-Encoding: chunked` (including `aws-chunked` bodies from the AWS SDK for JavaScript v3) are stored correctly, and a truncated body is answered `400 IncompleteBody`; ListBuckets paging (`max-buckets`, `continuation-token`, `prefix`, `bucket-region`); GetObject and HeadObject with `partNumber`; bucket ownership controls; browser-based POST uploads; unsupported subresources answered `501`/`405` instead of running the plain bucket or object operation; and virtual-hosted-style buckets taken from the `Host` header. Schema migrations run automatically on startup. The Docker images remain tagged `v4.1.0`

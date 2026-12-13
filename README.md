@@ -55,6 +55,10 @@ Full instructions, including uninstalling and running Less3 as a Linux service, 
 
 ## Current Version
 
+v4.1.8
+
+- S3Server 8.4.0: ACL grantees carry `xsi:type` as in Amazon S3; PutBucketVersioning without `Status` is `400 IllegalVersioningConfigurationException`; `EntityTooLarge` carries `ProposedSize` and `MaxSizeAllowed`; POST upload errors use Amazon S3's messages. The Docker images remain tagged `v4.1.0`
+
 v4.1.7
 
 - S3Server 8.3.3: GetBucketTagging on a bucket without tags is `404 NoSuchTagSet`; aws-chunked ACL and ownership controls bodies are decoded; ACL, mixed-authentication, and presigned-credential errors match Amazon S3; POST uploads use the file's base name for `${filename}` in every field. The Docker images remain tagged `v4.1.0`

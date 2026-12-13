@@ -47,6 +47,8 @@ namespace Test.Shared.S3Compatibility
                     S3CompatibilitySuites.Case(suite, "Suspend_ThenEnable_NewVersionsAppend", "Re-enabling versioning after suspension appends new versions", SuspendThenEnableAsync),
                     S3CompatibilitySuites.Case(suite, "Suspend_KeepsBucketAclAndTags", "Changing versioning keeps the bucket's ACL and tags", VersioningChangeKeepsBucketStateAsync),
                     S3CompatibilitySuites.Case(suite, "InvalidStatus_MalformedXml", "A versioning status other than Enabled or Suspended is rejected", InvalidStatusAsync),
+                    S3CompatibilitySuites.Case(suite, "NoStatus_IllegalVersioningConfiguration", "A versioning body without Status is 400 IllegalVersioningConfigurationException and changes nothing", NoStatusAsync),
+                    S3CompatibilitySuites.Case(suite, "InvalidMfaDelete_MalformedXml", "An MfaDelete other than Enabled or Disabled is 400 MalformedXML and changes nothing", InvalidMfaDeleteAsync),
                     S3CompatibilitySuites.Case(suite, "Unversioned_Overwrite_KeepsOneNullVersion", "Overwriting in an unversioned bucket keeps exactly one version, reported as null", UnversionedOverwriteAsync),
                     S3CompatibilitySuites.Case(suite, "Unversioned_NoVersionHeader", "An unversioned bucket never returns x-amz-version-id", UnversionedNoVersionHeaderAsync),
                     S3CompatibilitySuites.Case(suite, "Unversioned_GetNullVersion", "GET with versionId=null reads the object in an unversioned bucket", UnversionedGetNullAsync),
@@ -331,6 +333,39 @@ namespace Test.Shared.S3Compatibility
             RawResponse raw = await S3CompatibilityContext.SendAsync(server, HttpMethod.Put, "/" + bucket + "?versioning", null, body, token).ConfigureAwait(false);
             Check.Equal(HttpStatusCode.BadRequest, raw.Status, "status");
             Check.Contains(raw.Text, "MalformedXML", "code");
+        }
+
+        private static async Task NoStatusAsync(CancellationToken token)
+        {
+            using TestBucket tb = await TestBucket.CreateAsync("vnostat", false, token).ConfigureAwait(false);
+            Less3TestServer server = tb.Server;
+            IAmazonS3 client = tb.Client;
+            string bucket = tb.Name;
+
+            // Amazon S3 answers a configuration without Status this way; it no longer suspends versioning.
+            byte[] body = Encoding.UTF8.GetBytes("<VersioningConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"></VersioningConfiguration>");
+            RawResponse raw = await S3CompatibilityContext.SendAsync(server, HttpMethod.Put, "/" + bucket + "?versioning", null, body, token).ConfigureAwait(false);
+            Check.Equal(HttpStatusCode.BadRequest, raw.Status, "status");
+            Check.Contains(raw.Text, "<Code>IllegalVersioningConfigurationException</Code>", "code");
+            Check.Contains(raw.Text, "<Message>The Versioning element must be specified</Message>", "message");
+
+            GetBucketVersioningResponse get = await client.GetBucketVersioningAsync(new GetBucketVersioningRequest { BucketName = bucket }, token).ConfigureAwait(false);
+            Check.True(get.VersioningConfig == null || get.VersioningConfig.Status == null || get.VersioningConfig.Status.Value == "Off" || String.IsNullOrEmpty(get.VersioningConfig.Status.Value), "still never versioned");
+        }
+
+        private static async Task InvalidMfaDeleteAsync(CancellationToken token)
+        {
+            using TestBucket tb = await TestBucket.CreateAsync("vbadmfa", false, token).ConfigureAwait(false);
+            Less3TestServer server = tb.Server;
+            IAmazonS3 client = tb.Client;
+            string bucket = tb.Name;
+            byte[] body = Encoding.UTF8.GetBytes("<VersioningConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Status>Enabled</Status><MfaDelete>Maybe</MfaDelete></VersioningConfiguration>");
+            RawResponse raw = await S3CompatibilityContext.SendAsync(server, HttpMethod.Put, "/" + bucket + "?versioning", null, body, token).ConfigureAwait(false);
+            Check.Equal(HttpStatusCode.BadRequest, raw.Status, "status");
+            Check.Contains(raw.Text, "MalformedXML", "code");
+
+            GetBucketVersioningResponse get = await client.GetBucketVersioningAsync(new GetBucketVersioningRequest { BucketName = bucket }, token).ConfigureAwait(false);
+            Check.True(get.VersioningConfig == null || get.VersioningConfig.Status == null || get.VersioningConfig.Status.Value == "Off" || String.IsNullOrEmpty(get.VersioningConfig.Status.Value), "versioning not enabled");
         }
 
         private static async Task UnversionedOverwriteAsync(CancellationToken token)

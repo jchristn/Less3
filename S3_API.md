@@ -316,7 +316,7 @@ Response body:
   </Owner>
   <AccessControlList>
     <Grant>
-      <Grantee>
+      <Grantee xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CanonicalUser">
         <ID>usr_default_admin</ID>
         <DisplayName>Admin</DisplayName>
       </Grantee>
@@ -325,6 +325,8 @@ Response body:
   </AccessControlList>
 </AccessControlPolicy>
 ```
+
+Each `Grantee` carries `xsi:type` (`CanonicalUser` for a user, `Group` for the AllUsers group), as Amazon S3 writes it.
 
 ### Put Bucket ACL
 
@@ -342,7 +344,7 @@ Request body:
   </Owner>
   <AccessControlList>
     <Grant>
-      <Grantee>
+      <Grantee xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CanonicalUser">
         <ID>usr_reader</ID>
         <DisplayName>Reader</DisplayName>
       </Grantee>
@@ -352,7 +354,7 @@ Request body:
 </AccessControlPolicy>
 ```
 
-Response body: empty. Success status is `200`. Canned ACL and grant headers are also accepted for bucket creation and ACL writes. A body that is not a valid ACL returns `400 MalformedACLError`.
+Response body: empty. Success status is `200`. Canned ACL and grant headers are also accepted for bucket creation and ACL writes. A body that is not a valid ACL, or a `Grantee` with an unknown `xsi:type`, returns `400 MalformedACLError`.
 
 ### Get Bucket Versioning
 
@@ -386,7 +388,9 @@ Request body:
 </VersioningConfiguration>
 ```
 
-`Status` must be `Enabled` or `Suspended`; any other value returns `400 MalformedXML`. As in Amazon S3, a bucket
+`Status` must be `Enabled` or `Suspended`; any other value (and an `MfaDelete` other than `Enabled` or `Disabled`)
+returns `400 MalformedXML`, and a body without `Status` returns `400 IllegalVersioningConfigurationException` ("The
+Versioning element must be specified"), as in Amazon S3. As in Amazon S3, a bucket
 that has had versioning enabled never returns to the unversioned state: suspending keeps every existing version, and
 new writes (and deletes) while suspended replace the key's single `null` version. `GET ?versioning` returns
 `Suspended` for such a bucket and no `Status` for a bucket that has never had versioning enabled.

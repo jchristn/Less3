@@ -62,6 +62,9 @@ namespace Test.Shared.S3Compatibility
                     S3CompatibilitySuites.Case(suite, "Routing_BucketSubresourceOnObjectUrl", "A bucket subresource on an object URL is the bucket operation and leaves the object alone", BucketSubresourceOnObjectUrlAsync),
                     S3CompatibilitySuites.Case(suite, "VirtualHost_FromHostHeader", "The bucket comes from the Host header; the bare base domain and IP addresses are path-style", VirtualHostAsync),
                     S3CompatibilitySuites.Case(suite, "PostObject_SignedUpload", "A SigV4-signed POST form stores the file with its fields; 201, 204 and 303 responses follow the form", PostObjectSignedAsync),
+                    S3CompatibilitySuites.Case(suite, "Acl_GranteeXsiType", "GetObjectAcl writes each Grantee with xmlns:xsi and xsi:type, as Amazon S3 does", AclGranteeXsiTypeAsync),
+                    S3CompatibilitySuites.Case(suite, "Acl_SdkGranteeApplied", "A PutObjectAcl body from the AWS SDK for .NET (<xsi:Grantee>) grants the named user", AclSdkGranteeAppliedAsync),
+                    S3CompatibilitySuites.Case(suite, "PostObject_TooLargeProposedSize", "A POST file over content-length-range is 400 EntityTooLarge with ProposedSize and MaxSizeAllowed", PostObjectTooLargeProposedSizeAsync),
                     S3CompatibilitySuites.Case(suite, "PostObject_FilenameBaseNameInEveryField", "${filename} is the base name of a browser's C:\\fakepath path, replaced in the key and in stored fields", PostObjectFilenameAsync),
                     S3CompatibilitySuites.Case(suite, "PostObject_Rejected", "POST uploads violating the policy, with a bad signature, too large, or not multipart are refused and store nothing", PostObjectRejectedAsync),
                     S3CompatibilitySuites.Case(suite, "PostObject_Authorization", "A POST upload signed by a user without write access to the bucket is 403", PostObjectAuthorizationAsync)
@@ -590,6 +593,65 @@ namespace Test.Shared.S3Compatibility
 
             GetObjectMetadataResponse redirected = await client.GetObjectMetadataAsync(bucket, "uploads/redirect.txt", token).ConfigureAwait(false);
             Check.Equal(file.Length, redirected.ContentLength, "redirected upload stored");
+        }
+
+        private static async Task AclGranteeXsiTypeAsync(CancellationToken token)
+        {
+            Less3TestServer server = await S3CompatibilityContext.ServerAsync(token).ConfigureAwait(false);
+            using IAmazonS3 client = S3CompatibilityContext.Client(server);
+            string bucket = await S3CompatibilityContext.NewBucketAsync(client, "aclxsi", false, token).ConfigureAwait(false);
+            await S3CompatibilityContext.PutAsync(client, bucket, "k", "acl", token).ConfigureAwait(false);
+            GetACLResponse current = await client.GetACLAsync(new GetACLRequest { BucketName = bucket, Key = "k" }, token).ConfigureAwait(false);
+            RawResponse put = await S3CompatibilityContext.SendAsync(server, HttpMethod.Put, "/" + bucket + "/k?acl",
+                new Dictionary<string, string> { { "x-amz-grant-full-control", "id=\"" + current.AccessControlList.Owner.Id + "\"" } }, null, token).ConfigureAwait(false);
+            Check.Equal(HttpStatusCode.OK, put.Status, "grant: " + put.Text);
+
+            RawResponse raw = await S3CompatibilityContext.SendAsync(server, HttpMethod.Get, "/" + bucket + "/k?acl", null, null, token).ConfigureAwait(false);
+            Check.Equal(HttpStatusCode.OK, raw.Status, "status: " + raw.Text);
+            Check.Contains(raw.Text, "<Grantee xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"CanonicalUser\">", "xsi:type on the grantee");
+            Check.True(!raw.Text.Contains("p4:"), "no generated namespace prefix");
+        }
+
+        private static async Task AclSdkGranteeAppliedAsync(CancellationToken token)
+        {
+            Less3TestServer server = await S3CompatibilityContext.ServerAsync(token).ConfigureAwait(false);
+            using IAmazonS3 client = S3CompatibilityContext.Client(server);
+            string bucket = await S3CompatibilityContext.NewBucketAsync(client, "aclsdk", false, token).ConfigureAwait(false);
+            await S3CompatibilityContext.PutAsync(client, bucket, "k", "acl", token).ConfigureAwait(false);
+            TestPrincipal reader = await S3CompatibilityContext.CreateUserAsync(server, token).ConfigureAwait(false);
+
+            GetACLResponse current = await client.GetACLAsync(new GetACLRequest { BucketName = bucket, Key = "k" }, token).ConfigureAwait(false);
+            S3AccessControlList acl = new S3AccessControlList { Owner = current.AccessControlList.Owner };
+            acl.AddGrant(new S3Grantee { CanonicalUser = current.AccessControlList.Owner.Id }, S3Permission.FULL_CONTROL);
+            acl.AddGrant(new S3Grantee { CanonicalUser = reader.UserId }, S3Permission.READ);
+            await client.PutACLAsync(new PutACLRequest { BucketName = bucket, Key = "k", AccessControlList = acl }, token).ConfigureAwait(false);
+
+            GetACLResponse after = await client.GetACLAsync(new GetACLRequest { BucketName = bucket, Key = "k" }, token).ConfigureAwait(false);
+            Check.True(after.AccessControlList.Grants.Any(g => g.Grantee != null && g.Grantee.CanonicalUser == reader.UserId && g.Permission == S3Permission.READ), "the SDK's grant to the user is stored");
+        }
+
+        private static async Task PostObjectTooLargeProposedSizeAsync(CancellationToken token)
+        {
+            Less3TestServer server = await S3CompatibilityContext.SignedServerAsync(token).ConfigureAwait(false);
+            using IAmazonS3 client = S3CompatibilityContext.Client(server);
+            string bucket = await S3CompatibilityContext.NewBucketAsync(client, "posttl", false, token).ConfigureAwait(false);
+
+            byte[] file = new byte[64];
+            List<KeyValuePair<string, string>> fields = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("key", "big.bin")
+            };
+            List<object> conditions = new List<object>
+            {
+                new Dictionary<string, string> { { "bucket", bucket } },
+                new Dictionary<string, string> { { "key", "big.bin" } },
+                new object[] { "content-length-range", 1, 10 }
+            };
+
+            RawResponse r = await PostFormAsync(server, bucket, S3CompatibilityContext.DefaultAccessKey, S3CompatibilityContext.DefaultSecretKey, fields, conditions, "big.bin", file, token).ConfigureAwait(false);
+            Check.Equal(HttpStatusCode.BadRequest, r.Status, "400: " + r.Text);
+            Check.Contains(r.Text, "<Code>EntityTooLarge</Code><Message>Your proposed upload exceeds the maximum allowed size</Message><ProposedSize>64</ProposedSize><MaxSizeAllowed>10</MaxSizeAllowed>", "Amazon S3's error and sizes");
+            await S3CompatibilityContext.ExpectErrorAsync(() => client.GetObjectMetadataAsync(bucket, "big.bin", token), HttpStatusCode.NotFound, "nothing stored").ConfigureAwait(false);
         }
 
         private static async Task PostObjectFilenameAsync(CancellationToken token)

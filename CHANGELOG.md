@@ -5,6 +5,16 @@ that section as the release notes.
 
 ## [Unreleased]
 
+## [4.1.8] - 2026-12-12
+
+S3Server 8.4.0, and the Amazon S3 behavior it brings. No schema changes. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.
+
+- GetBucketAcl and GetObjectAcl write each grantee as Amazon S3 does, `<Grantee xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CanonicalUser">` (or `Group` for AllUsers); before, users carried a generated `p4:type` prefix. PutBucketAcl and PutObjectAcl bodies from the AWS SDK for .NET, which names the element `<xsi:Grantee>`, are now read with their grantees; before, those grantees were lost. A grantee with an unknown `xsi:type` is `400 MalformedACLError`.
+- PutBucketVersioning with a body that has no `Status` is `400 IllegalVersioningConfigurationException` ("The Versioning element must be specified"), as in Amazon S3; before, it suspended versioning. An unknown `Status` or `MfaDelete` stays `400 MalformedXML`.
+- A PutObject over the size limit, and a POST upload over its policy's `content-length-range`, are answered `400 EntityTooLarge` with `ProposedSize` and `MaxSizeAllowed`, and size errors use Amazon S3's messages ("Your proposed upload exceeds the maximum allowed size"). A POST form whose credential names another service, or whose policy uses an unknown operator, gets Amazon S3's message.
+- Dependency update: S3Server 8.3.3 to 8.4.0.
+- Tests: PutBucketVersioning without `Status` is `IllegalVersioningConfigurationException` and an invalid `MfaDelete` is `MalformedXML`, both leaving versioning unchanged; GetObjectAcl writes `xsi:type` on each grantee; a PutObjectAcl from the AWS SDK for .NET grants the named user; a POST file over `content-length-range` is `EntityTooLarge` with `ProposedSize` and `MaxSizeAllowed` and stores nothing.
+
 ## [4.1.7] - 2026-12-12
 
 S3Server 8.3.3, and the Amazon S3 behavior it brings. No schema changes. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.

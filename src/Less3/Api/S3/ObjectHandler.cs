@@ -490,10 +490,12 @@ namespace Less3.Api.S3
             RequestValidator.ValidateAuthorization(md, _Logging, header);
             RequestValidator.ValidateBucketExists(md, _Logging, header);
 
+            // Amazon S3 checks the policy's conditions after ${filename} substitution.
+            NameValueCollection resolved = ctx.Request.PostFieldsResolved;
             PostPolicy policy = ctx.Request.PostPolicy;
             if (policy != null)
             {
-                Error policyError = policy.Evaluate(fields, ctx.Request.Bucket, null);
+                Error policyError = policy.Evaluate(resolved, ctx.Request.Bucket, null);
                 if (policyError != null)
                 {
                     _Logging.Warn(header + "POST upload does not satisfy its policy: " + policyError.Message);
@@ -502,15 +504,16 @@ namespace Less3.Api.S3
             }
 
             // Form fields stand in for the headers of a PutObject: Content-Type, Cache-Control and the other
-            // stored system headers, x-amz-meta-*, the acl field (x-amz-acl), and x-amz-grant-*.
+            // stored system headers, x-amz-meta-*, the acl field (x-amz-acl), and x-amz-grant-*. They are stored with
+            // ${filename} replaced by the file's base name, as Amazon S3 does.
             NameValueCollection formHeaders = new NameValueCollection(StringComparer.OrdinalIgnoreCase);
-            foreach (string name in fields.AllKeys)
+            foreach (string name in resolved.AllKeys)
             {
                 if (String.IsNullOrEmpty(name)) continue;
-                formHeaders[name] = fields[name];
+                formHeaders[name] = resolved[name];
             }
 
-            if (!String.IsNullOrEmpty(fields["acl"])) formHeaders["x-amz-acl"] = fields["acl"];
+            if (!String.IsNullOrEmpty(resolved["acl"])) formHeaders["x-amz-acl"] = resolved["acl"];
 
             DateTime ts = DateTime.UtcNow;
 
@@ -521,14 +524,14 @@ namespace Less3.Api.S3
             obj.OwnerId = NewObjectOwnerId(md, ctx, formHeaders);
             obj.BlobFilename = obj.Id;
             obj.Key = ctx.Request.Key;
-            obj.ContentType = !String.IsNullOrWhiteSpace(fields["Content-Type"]) ? fields["Content-Type"] : "binary/octet-stream";
+            obj.ContentType = !String.IsNullOrWhiteSpace(resolved["Content-Type"]) ? resolved["Content-Type"] : "binary/octet-stream";
             obj.CreatedUtc = ts;
             obj.LastAccessUtc = ts;
             obj.LastUpdateUtc = ts;
             obj.Metadata = SerializeMetadata(ExtractMetadataFromHeaders(formHeaders));
 
             List<ObjectAcl> acls = AclsFromHeaders(md, formHeaders, obj.Id, header);
-            List<ObjectTag> tags = TagsFromPostField(fields["tagging"], header);
+            List<ObjectTag> tags = TagsFromPostField(resolved["tagging"], header);
 
             string tempFilename = _Settings.Storage.TempDirectory + Less3.Helpers.IdGenerator.GenerateObjectId();
 
@@ -536,13 +539,15 @@ namespace Less3.Api.S3
             {
                 using (FileStream fs = new FileStream(tempFilename, FileMode.Create, FileAccess.Write))
                 {
+                    // S3Server enforces the policy's content-length-range while the file streams (EntityTooLarge,
+                    // EntityTooSmall); the check below covers a policy evaluated without one.
                     await ctx.Request.PostFile.CopyToAsync(fs, 65536).ConfigureAwait(false);
                     obj.ContentLength = fs.Length;
                 }
 
                 if (policy != null)
                 {
-                    Error sizeError = policy.Evaluate(fields, ctx.Request.Bucket, obj.ContentLength);
+                    Error sizeError = policy.Evaluate(resolved, ctx.Request.Bucket, obj.ContentLength);
                     if (sizeError != null)
                     {
                         _Logging.Warn(header + "POST upload file of " + obj.ContentLength + " bytes is outside the policy's content-length-range");

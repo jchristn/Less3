@@ -142,6 +142,20 @@ namespace Test.Shared.Suites
                         $"Expected 204 or 200 but got {(int)response.HttpStatusCode}");
                 });
 
+                await RunTest("S3_BucketAdvanced_GetBucketTagging_NoTags_NoSuchTagSet", async () =>
+                {
+                    try
+                    {
+                        await _Server.S3Client.GetBucketTaggingAsync(new GetBucketTaggingRequest { BucketName = _BucketName }).ConfigureAwait(false);
+                        throw new Exception("Expected NoSuchTagSet for a bucket without tags");
+                    }
+                    catch (AmazonS3Exception e)
+                    {
+                        AssertEqual(HttpStatusCode.NotFound, e.StatusCode);
+                        AssertEqual("NoSuchTagSet", e.ErrorCode);
+                    }
+                });
+
                 await RunTest("S3_BucketAdvanced_PutBucketAcl_PublicRead", async () =>
                 {
                     PutBucketAclResponse response = await _Server.S3Client.PutBucketAclAsync(new PutBucketAclRequest

@@ -5,6 +5,20 @@ that section as the release notes.
 
 ## [Unreleased]
 
+## [4.1.7] - 2026-12-12
+
+S3Server 8.3.3, and the Amazon S3 behavior it brings. No schema changes. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.
+
+- GetBucketTagging on a bucket without tags is answered `404 NoSuchTagSet` (with `BucketName`), as in Amazon S3, using S3Server's new `ErrorCode.NoSuchTagSet`; before, Less3 returned an empty `TagSet`. GetObjectTagging still returns an empty `TagSet`, as Amazon S3 does.
+- PutBucketAcl, PutObjectAcl and PutBucketOwnershipControls bodies sent `aws-chunked` (streaming signatures, or a trailing checksum) are decoded by S3Server, so they are applied instead of being refused as malformed; `Content-MD5` on these requests is checked over the decoded body.
+- PutBucketAcl and PutObjectAcl answer as Amazon S3 does when the request carries no ACL (`400 MissingSecurityHeader`), both a canned ACL and grant headers (`400 InvalidRequest`), or an ACL header and a body (`400 UnexpectedContent`); an empty PutBucketOwnershipControls body is `400 MissingRequestBodyError`, and CreateBucket with an invalid `x-amz-object-ownership` is `400 InvalidArgument` naming the header.
+- A request carrying both a presigned query signature and an `Authorization` header is `400 InvalidArgument` ("Only one auth mechanism allowed"); a presigned URL whose credential scope does not name `s3`, does not end in `aws4_request`, or is dated differently from `X-Amz-Date` is `400 AuthorizationQueryParametersError`; an expired presigned URL's error carries `X-Amz-Expires`, `Expires` and `ServerTime`.
+- Browser-based POST uploads: `${filename}` is the base name of the chosen file (a browser's `C:\fakepath\a.txt` gives `a.txt`, where its backslashes were dropped before) and is replaced in every stored field (`Content-Type`, `Content-Disposition`, `x-amz-meta-*`, `tagging`), not only in the key; Less3 stores S3Server's `PostFieldsResolved` and checks the policy against it, as Amazon S3 checks conditions after substitution. S3Server refuses unknown condition operators and object conditions without exactly one property with `400 InvalidPolicyDocument`, enforces `content-length-range` while the file streams, and answers a malformed or wrong-service form credential with `400 InvalidArgument`.
+- An aws-chunked upload missing the trailer named in `x-amz-trailer` (or carrying a different one) is `400 MalformedTrailerError` and stores nothing; a presigned URL with `X-Amz-Expires=0` is `403 AccessDenied`; `InvalidPart` carries Amazon S3's message.
+- Lifecycle configuration (`?lifecycle`) is still answered `501 NotImplemented`: Less3 does not expire objects, so it registers none of S3Server's new lifecycle callbacks rather than accept rules it would not apply.
+- Dependency update: S3Server 8.2.1 to 8.3.3.
+- Tests: GetBucketTagging after DeleteBucketTagging is `NoSuchTagSet`; PutBucketAcl with no body and no ACL header is `MissingSecurityHeader`; a POST upload from a `C:\fakepath` filename is stored under the base name, with `${filename}` replaced in a metadata field and the policy checked after substitution.
+
 ## [4.1.6] - 2026-12-12
 
 A fix for presigned URLs. No schema changes. The Docker images keep the `v4.1.0` tag (`jchristn77/less3:v4.1.0`, `jchristn77/less3-ui:v4.1.0`), rebuilt from this release.

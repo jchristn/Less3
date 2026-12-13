@@ -515,7 +515,7 @@ namespace Test.Shared
                     Active("S3AclAndTagging", "S3_ObjectAcl_WriteCannedPrivate", "S3 object ACL writes canned private ACLs", S3ObjectAclWriteCannedPrivateAsync),
                     Active("S3AclAndTagging", "S3_ObjectAcl_WriteGrantByCanonicalUser", "S3 object ACL writes canonical-user grants", S3ObjectAclCanonicalUserAsync),
                     Active("S3AclAndTagging", "S3_ObjectAcl_OtherTenantUserGrantFails", "S3 object ACL rejects cross-tenant canonical-user grants", S3AclOtherTenantUserGrantFailsAsync),
-                    Active("S3AclAndTagging", "S3_BucketTags_ReadMissingReturnsEmpty", "S3 bucket tags read empty when no tags exist", S3BucketTagsReadMissingReturnsEmptyAsync),
+                    Active("S3AclAndTagging", "S3_BucketTags_ReadMissingNoSuchTagSet", "S3 bucket tags read with no tags is 404 NoSuchTagSet, as in Amazon S3", S3BucketTagsReadMissingReturnsNoSuchTagSetAsync),
                     Active("S3AclAndTagging", "S3_BucketTags_PutGetDeleteRoundTrip", "S3 bucket tags put/get/delete round-trips", S3BucketTagsPutGetDeleteRoundTripAsync),
                     Active("S3AclAndTagging", "S3_BucketTags_MaxTagCountEnforced", "S3 bucket tags enforce maximum tag count", S3BucketTagValidationFailsAsync),
                     Active("S3AclAndTagging", "S3_BucketTags_InvalidKeyFails", "S3 bucket tags reject invalid keys", S3BucketTagValidationFailsAsync),
@@ -4816,16 +4816,23 @@ namespace Test.Shared
             EnsureTrue((int)objectAclResponse.StatusCode >= 400, "object ACL cross-tenant canonical user");
         }
 
-        private static async Task S3BucketTagsReadMissingReturnsEmptyAsync(CancellationToken cancellationToken)
+        private static async Task S3BucketTagsReadMissingReturnsNoSuchTagSetAsync(CancellationToken cancellationToken)
         {
             await WithDefaultBucketAsync("s3-bucket-tags-empty", async (server, client, bucketName) =>
             {
-                GetBucketTaggingResponse get = await client.GetBucketTaggingAsync(new GetBucketTaggingRequest
+                try
                 {
-                    BucketName = bucketName
-                }, cancellationToken).ConfigureAwait(false);
-                EnsureStatus(HttpStatusCode.OK, get.HttpStatusCode, "get missing bucket tags");
-                EnsureEqual(0, CountTags(get.TagSet), "missing bucket tag count");
+                    await client.GetBucketTaggingAsync(new GetBucketTaggingRequest
+                    {
+                        BucketName = bucketName
+                    }, cancellationToken).ConfigureAwait(false);
+                    throw new InvalidOperationException("Expected NoSuchTagSet for a bucket without tags.");
+                }
+                catch (AmazonS3Exception e)
+                {
+                    EnsureStatus(HttpStatusCode.NotFound, e.StatusCode, "get missing bucket tags");
+                    if (!String.Equals("NoSuchTagSet", e.ErrorCode, StringComparison.Ordinal)) throw new InvalidOperationException("Expected NoSuchTagSet but got " + e.ErrorCode);
+                }
             }, cancellationToken).ConfigureAwait(false);
         }
 

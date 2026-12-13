@@ -150,6 +150,17 @@ namespace Test.Shared.Suites
                     AssertContains(body, "<Tag>");
                 });
 
+                await RunTest("S3_Protocol_PutBucketAcl_NoBodyNoHeader_MissingSecurityHeader", async () =>
+                {
+                    HttpRequestMessage request = _Server.CreateS3Request(HttpMethod.Put, $"/{_BucketName}?acl");
+                    HttpResponseMessage response = await _Server.HttpClient.SendAsync(request).ConfigureAwait(false);
+                    AssertEqual(HttpStatusCode.BadRequest, response.StatusCode);
+
+                    string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    AssertContains(body, "<Code>MissingSecurityHeader</Code>");
+                    AssertContains(body, "<MissingHeaderName>x-amz-acl</MissingHeaderName>");
+                });
+
                 await RunTest("S3_Protocol_GetBucketVersioningXml", async () =>
                 {
                     HttpRequestMessage request = _Server.CreateS3Request(HttpMethod.Get, $"/{_BucketName}?versioning");

@@ -3188,7 +3188,7 @@
           }
          }
         },
-        "description": "PUT {{baseUrl}}/{{bucketName}}?acl\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSet {{bucketName}} to the target S3 bucket name."
+        "description": "PUT {{baseUrl}}/{{bucketName}}?acl\n\nSend either an AccessControlPolicy body or an x-amz-acl or x-amz-grant-* header, not both (400 UnexpectedContent); neither is 400 MissingSecurityHeader. aws-chunked bodies are accepted.\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSet {{bucketName}} to the target S3 bucket name."
        },
        "response": []
       }
@@ -3204,7 +3204,7 @@
         "method": "GET",
         "header": [],
         "url": "{{baseUrl}}/{{bucketName}}?tagging",
-        "description": "GET {{baseUrl}}/{{bucketName}}?tagging\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSet {{bucketName}} to the target S3 bucket name."
+        "description": "GET {{baseUrl}}/{{bucketName}}?tagging\n\nA bucket without tags is answered 404 NoSuchTagSet, as in Amazon S3.\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSet {{bucketName}} to the target S3 bucket name."
        },
        "response": []
       },
@@ -3566,7 +3566,7 @@
           }
          }
         },
-        "description": "PUT {{baseUrl}}/{{bucketName}}/{{objectKey}}?acl\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSet {{bucketName}} to the target S3 bucket name.\nSet object key variables to the source or destination S3 object keys you want to use."
+        "description": "PUT {{baseUrl}}/{{bucketName}}/{{objectKey}}?acl\n\nSend either an AccessControlPolicy body or an x-amz-acl or x-amz-grant-* header, not both (400 UnexpectedContent); neither is 400 MissingSecurityHeader. aws-chunked bodies are accepted.\n\nUses inherited AWS Signature Version 4 auth from the S3 folder. Set {{s3AccessKey}}, {{s3SecretKey}}, and {{awsRegion}} before running against a non-default server.\nSet {{bucketName}} to the target S3 bucket name.\nSet object key variables to the source or destination S3 object keys you want to use."
        },
        "response": []
       }

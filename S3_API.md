@@ -261,6 +261,8 @@ Response body:
 </Tagging>
 ```
 
+A bucket without tags is answered `404 NoSuchTagSet`, as in Amazon S3.
+
 ### Put Bucket Tagging
 
 ```text

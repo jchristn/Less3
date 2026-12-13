@@ -55,6 +55,10 @@ Full instructions, including uninstalling and running Less3 as a Linux service, 
 
 ## Current Version
 
+v4.1.7
+
+- S3Server 8.3.3: GetBucketTagging on a bucket without tags is `404 NoSuchTagSet`; aws-chunked ACL and ownership controls bodies are decoded; ACL, mixed-authentication, and presigned-credential errors match Amazon S3; POST uploads use the file's base name for `${filename}` in every field. The Docker images remain tagged `v4.1.0`
+
 v4.1.6
 
 - S3Server 8.2.1: presigned URLs (`aws s3 presign`, boto3 `generate_presigned_url`, the AWS SDKs) work; before, every one was refused with `403 AccessDenied`. The Docker images remain tagged `v4.1.0`

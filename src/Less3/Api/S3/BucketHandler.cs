@@ -298,6 +298,10 @@ namespace Less3.Api.S3
             RequestValidator.ValidateAuthorization(md, _Logging, header);
             RequestValidator.ValidateBucketExists(md, _Logging, header);
 
+            // Amazon S3 answers GetBucketTagging on a bucket without tags with 404 NoSuchTagSet (naming the bucket).
+            if (md.BucketTags == null || md.BucketTags.Count < 1)
+                throw new S3Exception(new Error(ErrorCode.NoSuchTagSet));
+
             Tagging tags = new Tagging();
             tags.Tags = new TagSet();
             tags.Tags.Tags = new List<Tag>();

@@ -62,6 +62,7 @@ namespace Test.Shared.S3Compatibility
                     S3CompatibilitySuites.Case(suite, "Routing_BucketSubresourceOnObjectUrl", "A bucket subresource on an object URL is the bucket operation and leaves the object alone", BucketSubresourceOnObjectUrlAsync),
                     S3CompatibilitySuites.Case(suite, "VirtualHost_FromHostHeader", "The bucket comes from the Host header; the bare base domain and IP addresses are path-style", VirtualHostAsync),
                     S3CompatibilitySuites.Case(suite, "PostObject_SignedUpload", "A SigV4-signed POST form stores the file with its fields; 201, 204 and 303 responses follow the form", PostObjectSignedAsync),
+                    S3CompatibilitySuites.Case(suite, "PostObject_FilenameBaseNameInEveryField", "${filename} is the base name of a browser's C:\\fakepath path, replaced in the key and in stored fields", PostObjectFilenameAsync),
                     S3CompatibilitySuites.Case(suite, "PostObject_Rejected", "POST uploads violating the policy, with a bad signature, too large, or not multipart are refused and store nothing", PostObjectRejectedAsync),
                     S3CompatibilitySuites.Case(suite, "PostObject_Authorization", "A POST upload signed by a user without write access to the bucket is 403", PostObjectAuthorizationAsync)
                 });
@@ -589,6 +590,35 @@ namespace Test.Shared.S3Compatibility
 
             GetObjectMetadataResponse redirected = await client.GetObjectMetadataAsync(bucket, "uploads/redirect.txt", token).ConfigureAwait(false);
             Check.Equal(file.Length, redirected.ContentLength, "redirected upload stored");
+        }
+
+        private static async Task PostObjectFilenameAsync(CancellationToken token)
+        {
+            Less3TestServer server = await S3CompatibilityContext.SignedServerAsync(token).ConfigureAwait(false);
+            using IAmazonS3 client = S3CompatibilityContext.Client(server);
+            string bucket = await S3CompatibilityContext.NewBucketAsync(client, "fpname", false, token).ConfigureAwait(false);
+
+            byte[] file = Encoding.UTF8.GetBytes("chosen in a browser");
+            List<KeyValuePair<string, string>> fields = new List<KeyValuePair<string, string>>
+            {
+                new KeyValuePair<string, string>("key", "uploads/${filename}"),
+                new KeyValuePair<string, string>("x-amz-meta-source", "picked ${filename}")
+            };
+
+            // Amazon S3 checks the conditions after ${filename} substitution.
+            List<object> conditions = new List<object>
+            {
+                new Dictionary<string, string> { { "bucket", bucket } },
+                new Dictionary<string, string> { { "key", "uploads/picked.txt" } },
+                new[] { "eq", "$x-amz-meta-source", "picked picked.txt" }
+            };
+
+            RawResponse r = await PostFormAsync(server, bucket, S3CompatibilityContext.DefaultAccessKey, S3CompatibilityContext.DefaultSecretKey, fields, conditions, "C:\\fakepath\\picked.txt", file, token).ConfigureAwait(false);
+            Check.Equal(HttpStatusCode.NoContent, r.Status, "204: " + r.Text);
+
+            GetObjectMetadataResponse stored = await client.GetObjectMetadataAsync(bucket, "uploads/picked.txt", token).ConfigureAwait(false);
+            Check.Equal(file.Length, stored.ContentLength, "stored under the base name");
+            Check.Equal("picked picked.txt", stored.Metadata["x-amz-meta-source"], "${filename} replaced in a metadata field");
         }
 
         private static async Task PostObjectRejectedAsync(CancellationToken token)
